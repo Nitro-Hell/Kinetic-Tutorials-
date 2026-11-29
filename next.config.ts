@@ -24,7 +24,12 @@ export default function nextConfig(phase: string): NextConfig {
       ],
     },
     ...(process.env.VERCEL ? {} : { output: 'standalone' as const }),
-    transpilePackages: ['motion'],
+    productionBrowserSourceMaps: false,
+    experimental: {
+      webpackMemoryOptimizations: true,
+      workerThreads: false,
+      cpus: 1,
+    },
     webpack: (config, { dev }) => {
       if (dev && process.env.DISABLE_HMR === 'true') {
         config.watchOptions = {

@@ -62,11 +62,31 @@ const SUBJECT_EXAM_PATTERNS: Array<{ pattern: RegExp; label: string }> = [
 ];
 
 export function getSiteBaseUrl(): string {
-  const raw = process.env.APP_URL?.trim();
-  if (raw && /^https?:\/\//i.test(raw)) {
-    return raw.replace(/\/+$/, '');
+  const candidates = [
+    process.env.APP_URL,
+    process.env.NEXT_PUBLIC_APP_URL,
+    process.env.VERCEL_PROJECT_PRODUCTION_URL,
+    process.env.VERCEL_URL,
+  ];
+
+  for (const candidate of candidates) {
+    const raw = candidate?.trim();
+    if (!raw) continue;
+    const normalized = /^https?:\/\//i.test(raw) ? raw : `https://${raw}`;
+    try {
+      const parsed = new URL(normalized);
+      return parsed.origin.replace(/\/+$/, '');
+    } catch {
+      // Ignore malformed env var and continue to next fallback
+    }
   }
   return 'http://localhost:3000';
+}
+
+function safeIsoDate(input?: Date | string | null): string | undefined {
+  if (!input) return undefined;
+  const d = input instanceof Date ? input : new Date(input);
+  return Number.isNaN(d.getTime()) ? undefined : d.toISOString();
 }
 
 function cleanWhitespace(text: string): string {
@@ -244,12 +264,8 @@ export function generateBlogPostMetadata(post: BlogPostSeoInput): Metadata {
     ])
   );
 
-  const publishedIso = post.metaJson?.date
-    ? new Date(post.metaJson.date).toISOString()
-    : post.updatedAt
-      ? new Date(post.updatedAt).toISOString()
-      : undefined;
-  const modifiedIso = post.updatedAt ? new Date(post.updatedAt).toISOString() : publishedIso;
+  const publishedIso = safeIsoDate(post.metaJson?.date) ?? safeIsoDate(post.updatedAt);
+  const modifiedIso = safeIsoDate(post.updatedAt) ?? publishedIso;
 
   const ogImage =
     post.metaJson?.imageUrl && post.metaJson.imageUrl.startsWith('/')
@@ -360,9 +376,7 @@ export function generateBlogPostJsonLd(post: BlogPostSeoInput): Record<string, u
   const detectedTopics = extractSubjectsAndExams(
     `${post.title} ${post.subtitle ?? ''} ${post.body}`
   );
-  const dateIso = post.updatedAt
-    ? new Date(post.updatedAt).toISOString()
-    : new Date().toISOString();
+  const dateIso = safeIsoDate(post.updatedAt) ?? new Date().toISOString();
 
   return {
     '@context': 'https://schema.org',
@@ -371,7 +385,7 @@ export function generateBlogPostJsonLd(post: BlogPostSeoInput): Record<string, u
     alternativeHeadline: post.subtitle || undefined,
     description: fitLength(post.body, 158),
     url: `${baseUrl}/blog/${post.id}`,
-    datePublished: post.metaJson?.date ? new Date(post.metaJson.date).toISOString() : dateIso,
+    datePublished: safeIsoDate(post.metaJson?.date) ?? dateIso,
     dateModified: dateIso,
     keywords: detectedTopics.join(', '),
     about: detectedTopics.map((topic) => ({ '@type': 'Thing', name: topic })),
@@ -385,7 +399,7 @@ export function generateBlogPostJsonLd(post: BlogPostSeoInput): Record<string, u
       url: baseUrl,
       logo: {
         '@type': 'ImageObject',
-        url: `${baseUrl}/pwa-512x512.png`,
+        url: `${baseUrl}/assets/aistudio/file_0000000094748211a9f9091461b83b5b_afbb1a42.png`,
       },
     },
     mainEntityOfPage: {
@@ -426,7 +440,7 @@ export function generateOrganizationJsonLd(): Record<string, unknown> {
     name: INSTITUTE_INFO.name,
     alternateName: INSTITUTE_INFO.brandId,
     url: baseUrl,
-    logo: `${baseUrl}/pwa-512x512.png`,
+    logo: `${baseUrl}/assets/aistudio/file_0000000094748211a9f9091461b83b5b_afbb1a42.png`,
     telephone: INSTITUTE_INFO.phone,
     description:
       'Offline physical classroom coaching institute for Classes 6–12, JEE, NEET, SSC CGL, and Government Competitive Examinations in Mayur Vihar Phase 1, Delhi.',

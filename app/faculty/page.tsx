@@ -1,25 +1,10 @@
-import { asc, eq } from 'drizzle-orm';
-import { db } from '@/src/db/index.ts';
-import { teachers } from '@/src/db/schema.ts';
+import { getPublicFaculty } from '@/src/lib/public-data';
 import { FacultyDirectoryView, PublicPageShell } from '@/components/PublicSectionPage';
 
 export const dynamic = 'force-dynamic';
 
 export default async function FacultyPage() {
-  const verifiedFaculty = await db
-    .select({
-      id: teachers.id,
-      fullName: teachers.fullName,
-      qualification: teachers.qualification,
-      experience: teachers.experience,
-      subjects: teachers.subjects,
-      classesTaught: teachers.classesTaught,
-      bio: teachers.bio,
-      photoUrl: teachers.photoUrl,
-    })
-    .from(teachers)
-    .where(eq(teachers.isPublicVerified, true))
-    .orderBy(asc(teachers.id));
+  const verifiedFaculty = await getPublicFaculty();
 
   return (
     <PublicPageShell

@@ -1,12 +1,17 @@
 import { count, eq } from 'drizzle-orm';
-import { db } from './index.ts';
+import {
+  db,
+  isDatabaseConfigured,
+  isDatabaseTemporarilyUnreachable,
+  markDatabaseUnreachable,
+} from './index.ts';
 import {
   courses,
   systemSettings,
   websiteContent,
 } from './schema.ts';
 
-const INITIAL_COURSES = [
+export const INITIAL_COURSES = [
   {
     slug: 'class-6-foundation',
     name: 'Class 6 Foundation Programme',
@@ -264,7 +269,7 @@ const INITIAL_COURSES = [
   },
 ];
 
-const INITIAL_CMS_CONTENT: Array<typeof websiteContent.$inferInsert> = [
+export const INITIAL_CMS_CONTENT: Array<typeof websiteContent.$inferInsert> = [
   {
     sectionType: 'faq',
     title: 'Does Kinetic Tutorials conduct online live classes?',
@@ -384,7 +389,7 @@ const INITIAL_CMS_CONTENT: Array<typeof websiteContent.$inferInsert> = [
   },
 ];
 
-const INITIAL_BLOG_POSTS: Array<typeof websiteContent.$inferInsert> = [
+export const INITIAL_BLOG_POSTS: Array<typeof websiteContent.$inferInsert> = [
   {
     sectionType: 'blog',
     title: 'How to Master Class 12 & JEE Physics Derivations Without Rote Memorisation',
@@ -419,9 +424,10 @@ const INITIAL_BLOG_POSTS: Array<typeof websiteContent.$inferInsert> = [
   },
 ];
 
-let seedPromise: Promise<void> | null = null;
+let seedPromise: Promise<boolean> | null = null;
 
-export async function ensureBaseSeeded(): Promise<void> {
+export async function ensureBaseSeeded(): Promise<boolean> {
+  if (!isDatabaseConfigured() || isDatabaseTemporarilyUnreachable()) return false;
   if (seedPromise) return seedPromise;
   seedPromise = (async () => {
     try {
@@ -486,9 +492,12 @@ export async function ensureBaseSeeded(): Promise<void> {
           ])
           .onConflictDoNothing();
       }
+      return true;
     } catch (error) {
       seedPromise = null;
-      console.error('Base seed failed:', error);
+      markDatabaseUnreachable();
+      console.warn('Base seed skipped (DB unreachable):', (error as Error)?.message);
+      return false;
     }
   })();
   return seedPromise;

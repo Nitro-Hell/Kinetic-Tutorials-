@@ -1,20 +1,12 @@
 import Link from 'next/link';
-import { asc, eq } from 'drizzle-orm';
-import { db } from '@/src/db/index.ts';
-import { courses } from '@/src/db/schema.ts';
-import { ensureBaseSeeded } from '@/src/db/seed.ts';
+import { getPublicCourses } from '@/src/lib/public-data';
 import { PublicPageShell } from '@/components/PublicSectionPage';
 import { INSTITUTE_INFO } from '@/src/lib/i18n';
 
 export const dynamic = 'force-dynamic';
 
 export default async function FeeStructurePage() {
-  await ensureBaseSeeded();
-  const list = await db
-    .select()
-    .from(courses)
-    .where(eq(courses.isActive, true))
-    .orderBy(asc(courses.displayOrder), asc(courses.id));
+  const list = await getPublicCourses();
 
   return (
     <PublicPageShell

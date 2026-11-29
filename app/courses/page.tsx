@@ -1,8 +1,5 @@
 import type { Metadata } from 'next';
-import { asc, eq } from 'drizzle-orm';
-import { db } from '@/src/db/index.ts';
-import { courses } from '@/src/db/schema.ts';
-import { ensureBaseSeeded } from '@/src/db/seed.ts';
+import { getPublicCourses } from '@/src/lib/public-data';
 import { getSiteBaseUrl } from '@/src/lib/seo';
 import { CoursesDirectoryView, PublicPageShell } from '@/components/PublicSectionPage';
 
@@ -32,12 +29,7 @@ export const metadata: Metadata = {
 };
 
 export default async function CoursesPage() {
-  await ensureBaseSeeded();
-  const list = await db
-    .select()
-    .from(courses)
-    .where(eq(courses.isActive, true))
-    .orderBy(asc(courses.displayOrder), asc(courses.id));
+  const list = await getPublicCourses();
 
   return (
     <PublicPageShell

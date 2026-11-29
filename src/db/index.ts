@@ -4,6 +4,7 @@ import * as schema from './schema.ts';
 
 declare global {
   var _postgresPool: Pool | undefined;
+  var _dbUnreachableUntil: number | undefined;
 }
 
 const TRANSIENT_IDLE_CODES = new Set([
@@ -25,16 +26,68 @@ function isTransientIdleDisconnect(err: Error & { code?: string }): boolean {
   );
 }
 
+export function markDatabaseUnreachable(cooldownMs = 30_000): void {
+  global._dbUnreachableUntil = Date.now() + cooldownMs;
+}
+
+export function isDatabaseTemporarilyUnreachable(): boolean {
+  return Boolean(global._dbUnreachableUntil && Date.now() < global._dbUnreachableUntil);
+}
+
+function hasDiscreteSqlConfig(): boolean {
+  return Boolean(
+    process.env.SQL_HOST?.trim() &&
+      process.env.SQL_USER?.trim() &&
+      process.env.SQL_DB_NAME?.trim()
+  );
+}
+
+function getValidPostgresConnectionString(): string | undefined {
+  const raw = process.env.DATABASE_URL?.trim();
+  if (!raw || !/^postgres(?:ql)?:\/\//i.test(raw)) {
+    return undefined;
+  }
+  try {
+    const parsed = new URL(raw);
+    return parsed.hostname ? raw : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+export function isDatabaseConfigured(): boolean {
+  return hasDiscreteSqlConfig() || Boolean(getValidPostgresConnectionString());
+}
+
 export const createPool = () => {
   if (!global._postgresPool) {
+    const discrete = hasDiscreteSqlConfig();
+    const connectionString = discrete ? undefined : getValidPostgresConnectionString();
+    const useSsl =
+      process.env.SQL_SSL === 'true' ||
+      Boolean(
+        connectionString &&
+          !connectionString.includes('localhost') &&
+          !connectionString.includes('127.0.0.1')
+      );
+    const parsedPort = process.env.SQL_PORT ? Number(process.env.SQL_PORT) : NaN;
+    const timeoutMs = process.env.VERCEL ? 3000 : 6000;
+
     global._postgresPool = new Pool({
-      host: process.env.SQL_HOST,
-      user: process.env.SQL_USER,
-      password: process.env.SQL_PASSWORD,
-      database: process.env.SQL_DB_NAME,
+      ...(connectionString
+        ? { connectionString }
+        : {
+            host: process.env.SQL_HOST,
+            user: process.env.SQL_USER,
+            password: process.env.SQL_PASSWORD,
+            database: process.env.SQL_DB_NAME,
+            ...(Number.isFinite(parsedPort) && parsedPort > 0 ? { port: parsedPort } : {}),
+          }),
+      ...(useSsl ? { ssl: { rejectUnauthorized: false } } : {}),
       max: 5,
       idleTimeoutMillis: 15000,
-      connectionTimeoutMillis: 15000,
+      connectionTimeoutMillis: timeoutMs,
+      statement_timeout: timeoutMs,
       allowExitOnIdle: true,
       keepAlive: true,
       keepAliveInitialDelayMillis: 10000,

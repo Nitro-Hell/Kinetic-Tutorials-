@@ -14,19 +14,13 @@ export default function manifest(): MetadataRoute.Manifest {
     theme_color: '#060B18',
     icons: [
       {
-        src: '/pwa-192x192.png',
-        sizes: '192x192',
-        type: 'image/png',
-        purpose: 'any',
-      },
-      {
-        src: '/pwa-512x512.png',
+        src: '/assets/aistudio/file_0000000094748211a9f9091461b83b5b_afbb1a42.png',
         sizes: '512x512',
         type: 'image/png',
         purpose: 'any',
       },
       {
-        src: '/pwa-maskable-512x512.png',
+        src: '/assets/aistudio/file_0000000094748211a9f9091461b83b5b_afbb1a42.png',
         sizes: '512x512',
         type: 'image/png',
         purpose: 'maskable',

@@ -1,9 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { and, asc, desc, eq, inArray } from 'drizzle-orm';
 import { z } from 'zod';
-import { db } from '@/src/db/index.ts';
-import { courses, teachers, websiteContent } from '@/src/db/schema.ts';
-import { ensureBaseSeeded } from '@/src/db/seed.ts';
+import {
+  getPublicCmsBySections,
+  getPublicCourses,
+  getPublicFaculty,
+} from '@/src/lib/public-data';
 
 const SearchQuerySchema = z.object({
   q: z.string().trim().max(100).optional().default(''),
@@ -72,8 +73,6 @@ export async function GET(req: NextRequest) {
     const { q, type } = parsed.data;
     const queryLower = q.toLowerCase();
 
-    await ensureBaseSeeded();
-
     const includeCourses = type === 'all' || type === 'courses';
     const includeFaculty = type === 'all' || type === 'faculty';
     const includeFaqs = type === 'all' || type === 'faqs';
@@ -84,40 +83,9 @@ export async function GET(req: NextRequest) {
     if (includeBlog) contentTypes.push('blog');
 
     const [courseRows, teacherRows, cmsRows] = await Promise.all([
-      includeCourses
-        ? db
-            .select()
-            .from(courses)
-            .where(eq(courses.isActive, true))
-            .orderBy(asc(courses.displayOrder), asc(courses.id))
-        : Promise.resolve([]),
-      includeFaculty
-        ? db
-            .select({
-              id: teachers.id,
-              fullName: teachers.fullName,
-              qualification: teachers.qualification,
-              experience: teachers.experience,
-              subjects: teachers.subjects,
-              classesTaught: teachers.classesTaught,
-              bio: teachers.bio,
-            })
-            .from(teachers)
-            .where(eq(teachers.isPublicVerified, true))
-            .orderBy(asc(teachers.id))
-        : Promise.resolve([]),
-      contentTypes.length > 0
-        ? db
-            .select()
-            .from(websiteContent)
-            .where(
-              and(
-                inArray(websiteContent.sectionType, contentTypes),
-                eq(websiteContent.isPublished, true)
-              )
-            )
-            .orderBy(asc(websiteContent.displayOrder), desc(websiteContent.updatedAt))
-        : Promise.resolve([]),
+      includeCourses ? getPublicCourses() : Promise.resolve([]),
+      includeFaculty ? getPublicFaculty() : Promise.resolve([]),
+      contentTypes.length > 0 ? getPublicCmsBySections(contentTypes) : Promise.resolve([]),
     ]);
 
     const results: SearchResultItem[] = [];

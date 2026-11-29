@@ -1,9 +1,6 @@
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
-import { and, asc, desc, eq } from 'drizzle-orm';
-import { db } from '@/src/db/index.ts';
-import { websiteContent } from '@/src/db/schema.ts';
-import { ensureBaseSeeded } from '@/src/db/seed.ts';
+import { getPublicCmsBySection } from '@/src/lib/public-data';
 import { generateFaqJsonLd, getSiteBaseUrl, serializeJsonLd } from '@/src/lib/seo';
 import { CmsSectionListView, PublicPageShell } from '@/components/PublicSectionPage';
 
@@ -117,12 +114,7 @@ export default async function DynamicPublicSectionPage({
     notFound();
   }
 
-  await ensureBaseSeeded();
-  const items = await db
-    .select()
-    .from(websiteContent)
-    .where(and(eq(websiteContent.sectionType, meta.dbKey), eq(websiteContent.isPublished, true)))
-    .orderBy(asc(websiteContent.displayOrder), desc(websiteContent.updatedAt));
+  const items = await getPublicCmsBySection(meta.dbKey);
 
   const faqParam = resolvedSearchParams.faq ? Number(resolvedSearchParams.faq) : undefined;
   const initialFaqId =

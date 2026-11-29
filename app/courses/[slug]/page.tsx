@@ -1,11 +1,12 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import { asc, eq } from 'drizzle-orm';
 import { ArrowLeft, BookOpen, Calendar, CheckCircle2, GraduationCap, MapPin, Phone } from 'lucide-react';
-import { db } from '@/src/db/index.ts';
-import { courses, teachers } from '@/src/db/schema.ts';
-import { ensureBaseSeeded } from '@/src/db/seed.ts';
+import {
+  getPublicCourseBySlug,
+  getPublicCourses,
+  getPublicFaculty,
+} from '@/src/lib/public-data';
 import {
   generateCourseJsonLd,
   generateDynamicMetaTags,
@@ -23,12 +24,7 @@ export async function generateMetadata({
   params: Promise<{ slug: string }>;
 }): Promise<Metadata> {
   const { slug } = await params;
-  await ensureBaseSeeded();
-  const [course] = await db
-    .select()
-    .from(courses)
-    .where(eq(courses.slug, slug))
-    .limit(1);
+  const course = await getPublicCourseBySlug(slug);
 
   if (!course || !course.isActive) {
     return {
@@ -49,27 +45,10 @@ export default async function CourseDetailPage({
   params: Promise<{ slug: string }>;
 }) {
   const { slug } = await params;
-  await ensureBaseSeeded();
 
   const [courseList, verifiedFaculty] = await Promise.all([
-    db
-      .select()
-      .from(courses)
-      .where(eq(courses.isActive, true))
-      .orderBy(asc(courses.displayOrder), asc(courses.id)),
-    db
-      .select({
-        id: teachers.id,
-        fullName: teachers.fullName,
-        qualification: teachers.qualification,
-        experience: teachers.experience,
-        subjects: teachers.subjects,
-        classesTaught: teachers.classesTaught,
-        bio: teachers.bio,
-      })
-      .from(teachers)
-      .where(eq(teachers.isPublicVerified, true))
-      .orderBy(asc(teachers.id)),
+    getPublicCourses(),
+    getPublicFaculty(),
   ]);
 
   const course = courseList.find((c) => c.slug === slug);

@@ -25,10 +25,13 @@ export const metadata: Metadata = {
   },
   icons: {
     icon: [
-      { url: '/icon.svg', type: 'image/svg+xml' },
-      { url: '/pwa-192x192.png', sizes: '192x192', type: 'image/png' },
+      {
+        url: '/assets/aistudio/file_0000000094748211a9f9091461b83b5b_afbb1a42.png',
+        type: 'image/png',
+      },
     ],
-    apple: '/apple-touch-icon.png',
+    shortcut: '/assets/aistudio/file_0000000094748211a9f9091461b83b5b_afbb1a42.png',
+    apple: '/assets/aistudio/file_0000000094748211a9f9091461b83b5b_afbb1a42.png',
   },
   openGraph: {
     siteName: 'Kinetic Tutorials',

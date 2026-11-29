@@ -107,6 +107,10 @@ export function Providers({ children }: { children: React.ReactNode }) {
 
   // Listen to Firebase Auth state (keeps ID token strictly in React memory, never localStorage)
   useEffect(() => {
+    if (!auth) {
+      const timer = setTimeout(() => setLoading(false), 0);
+      return () => clearTimeout(timer);
+    }
     const unsubscribe = onAuthStateChanged(auth, async (firebaseUser) => {
       if (firebaseUser) {
         try {
@@ -123,6 +127,9 @@ export function Providers({ children }: { children: React.ReactNode }) {
   }, [loadProfileWithToken]);
 
   const signInWithGoogle = useCallback(async () => {
+    if (!auth || !googleAuthProvider) {
+      throw new Error('Google Sign-In is unavailable in this environment.');
+    }
     const result = await signInWithPopup(auth, googleAuthProvider);
     const idToken = await result.user.getIdToken();
     await loadProfileWithToken(idToken);
@@ -150,10 +157,12 @@ export function Providers({ children }: { children: React.ReactNode }) {
   );
 
   const signOut = useCallback(async () => {
-    try {
-      await firebaseSignOut(auth);
-    } catch {
-      // ignore if signed in via email/password only
+    if (auth) {
+      try {
+        await firebaseSignOut(auth);
+      } catch {
+        // ignore if signed in via email/password only
+      }
     }
     setUser(null);
     setToken(null);
@@ -166,7 +175,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
   const apiFetch = useCallback(
     async (url: string, init?: RequestInit) => {
       let activeToken = token;
-      if (auth.currentUser && (!activeToken || !activeToken.startsWith('kt.'))) {
+      if (auth?.currentUser && (!activeToken || !activeToken.startsWith('kt.'))) {
         try {
           activeToken = await auth.currentUser.getIdToken();
         } catch {

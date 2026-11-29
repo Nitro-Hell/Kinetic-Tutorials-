@@ -99,16 +99,8 @@
   .kinetic-orbit-ring,
   .kinetic-orbit-ring-reverse,
   .kinetic-ambient-drift,
-  .kt-camera-rig,
-  .kt-king-piece,
-  .kt-king-crown-glow,
   .kt-blackhole-spin,
   .kt-blackhole-disk,
-  .kt-kinetic-glow,
-  .kt-tutorials-glow,
-  .kt-tagline-reveal,
-  .kt-deadstar-streak,
-  .kt-logo-reflection,
   .kt-intro-fog {
     animation: none !important;
   }
@@ -117,127 +109,7 @@
   }
 }
 
-/* 4-Second Cinematic Opening Choreography (GPU-composited transform/opacity/filter) */
-@keyframes kt-camera-sweep {
-  0% {
-    transform: translate3d(15%, 19%, 0) rotateX(66deg) rotateZ(-22deg) scale(1.58);
-    filter: blur(2.4px);
-    opacity: 0.68;
-  }
-  20% {
-    transform: translate3d(10%, 11%, 0) rotateX(52deg) rotateZ(-14deg) scale(1.36);
-    filter: blur(1.4px);
-    opacity: 0.96;
-  }
-  38% {
-    transform: translate3d(2.5%, 2.5%, 0) rotateX(18deg) rotateZ(-4deg) scale(1.08);
-    filter: blur(0.55px);
-    opacity: 1;
-  }
-  50% {
-    transform: translate3d(0, 0, 0) rotateX(0deg) rotateZ(0deg) scale(1);
-    filter: blur(0px);
-    opacity: 1;
-  }
-  100% {
-    transform: translate3d(0, 0, 0) rotateX(0deg) rotateZ(0deg) scale(1.022);
-    filter: blur(0px);
-    opacity: 1;
-  }
-}
-
-@keyframes kt-king-rise {
-  0% {
-    transform: translate3d(-14px, 36px, 56px) scale(1.22);
-    filter: drop-shadow(0 0 24px rgba(0, 212, 255, 0.95));
-  }
-  24% {
-    transform: translate3d(-6px, 12px, 32px) scale(1.1);
-    filter: drop-shadow(0 0 20px rgba(0, 212, 255, 0.92));
-  }
-  44% {
-    transform: translate3d(-1px, 1px, 4px) scale(1.015);
-    filter: drop-shadow(0 0 15px rgba(0, 212, 255, 0.86));
-  }
-  52%, 100% {
-    transform: translate3d(0, 0, 0) scale(1);
-    filter: drop-shadow(0 0 12px rgba(0, 212, 255, 0.8));
-  }
-}
-
-@keyframes kt-king-crown-pulse {
-  0%, 32% {
-    opacity: 0.95;
-  }
-  54%, 100% {
-    opacity: 0.24;
-  }
-}
-
-@keyframes kt-kinetic-reveal {
-  0% {
-    opacity: 0.3;
-    letter-spacing: 0.2em;
-    filter: brightness(0.75) blur(3.5px);
-  }
-  30% {
-    opacity: 0.86;
-    letter-spacing: 0.16em;
-    filter: brightness(1.08) blur(0.9px);
-  }
-  48% {
-    opacity: 1;
-    letter-spacing: 0.14em;
-    filter: brightness(1.26) blur(0px);
-  }
-  72% {
-    opacity: 1;
-    letter-spacing: 0.14em;
-    filter: brightness(1.18) blur(0px);
-  }
-  100% {
-    opacity: 1;
-    letter-spacing: 0.14em;
-    filter: brightness(1.06) blur(0px);
-  }
-}
-
-@keyframes kt-tutorials-reveal {
-  0%, 16% {
-    opacity: 0.42;
-    letter-spacing: 0.19em;
-    filter: brightness(0.8) blur(2.4px);
-  }
-  46% {
-    opacity: 1;
-    letter-spacing: 0.13em;
-    filter: brightness(1.26) blur(0px);
-  }
-  74% {
-    opacity: 1;
-    letter-spacing: 0.13em;
-    filter: brightness(1.2) blur(0px);
-  }
-  100% {
-    opacity: 1;
-    letter-spacing: 0.13em;
-    filter: brightness(1.06) blur(0px);
-  }
-}
-
-@keyframes kt-tagline-fade {
-  0%, 34% {
-    opacity: 0;
-    transform: translate3d(0, 14px, 0);
-    filter: blur(6px);
-  }
-  50%, 100% {
-    opacity: 1;
-    transform: translate3d(0, 0, 0);
-    filter: blur(0px);
-  }
-}
-
+/* Continuous ambient & black-hole loops used inside CinematicIntro */
 @keyframes kt-blackhole-rotate {
   from {
     transform: rotate(0deg);
@@ -258,40 +130,6 @@
   }
 }
 
-@keyframes kt-deadstar-flight {
-  0%, 54% {
-    opacity: 0;
-    transform: translate3d(-24vw, -18vh, 0) scale(0.82);
-  }
-  60% {
-    opacity: 1;
-    transform: translate3d(-6vw, -4vh, 0) scale(1);
-  }
-  84% {
-    opacity: 1;
-    transform: translate3d(96vw, 88vh, 0) scale(1.06);
-  }
-  92%, 100% {
-    opacity: 0;
-    transform: translate3d(118vw, 108vh, 0) scale(0.85);
-  }
-}
-
-@keyframes kt-reflection-sweep {
-  0%, 62% {
-    opacity: 0;
-    transform: translate3d(-68%, -36%, 0) rotate(-26deg);
-  }
-  72% {
-    opacity: 0.78;
-    transform: translate3d(0%, 0%, 0) rotate(-26deg);
-  }
-  83%, 100% {
-    opacity: 0;
-    transform: translate3d(70%, 38%, 0) rotate(-26deg);
-  }
-}
-
 @keyframes kt-fog-drift {
   0%, 100% {
     transform: translate3d(0, 0, 0) scale(1);
@@ -301,56 +139,12 @@
   }
 }
 
-.kt-camera-rig {
-  animation: kt-camera-sweep 4s cubic-bezier(0.22, 1, 0.36, 1) forwards;
-  will-change: transform, filter, opacity;
-}
-
-.kt-king-piece {
-  animation: kt-king-rise 4s cubic-bezier(0.22, 1, 0.36, 1) forwards;
-  will-change: transform, filter;
-}
-
-.kt-king-crown-glow {
-  animation: kt-king-crown-pulse 4s ease-out forwards;
-}
-
-.kt-kinetic-glow {
-  animation: kt-kinetic-reveal 4s cubic-bezier(0.22, 1, 0.36, 1) forwards;
-}
-
-.kt-tutorials-glow {
-  animation: kt-tutorials-reveal 4s cubic-bezier(0.22, 1, 0.36, 1) forwards;
-}
-
-.kt-tagline-reveal {
-  animation: kt-tagline-fade 4s cubic-bezier(0.22, 1, 0.36, 1) forwards;
-}
-
 .kt-blackhole-spin {
   animation: kt-blackhole-rotate 4.2s linear infinite;
 }
 
 .kt-blackhole-disk {
   animation: kt-blackhole-shimmer 2.4s ease-in-out infinite;
-}
-
-.kt-deadstar-streak {
-  animation: kt-deadstar-flight 4s cubic-bezier(0.25, 0.46, 0.45, 0.94) forwards;
-  will-change: transform, opacity;
-}
-
-.kt-logo-reflection {
-  background: linear-gradient(
-    90deg,
-    transparent 0%,
-    rgba(0, 212, 255, 0.08) 32%,
-    rgba(210, 250, 255, 0.42) 50%,
-    rgba(57, 255, 20, 0.14) 68%,
-    transparent 100%
-  );
-  filter: blur(12px);
-  animation: kt-reflection-sweep 4s ease-in-out forwards;
 }
 
 .kt-intro-fog {

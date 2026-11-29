@@ -1,11 +1,8 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import { and, asc, desc, eq } from 'drizzle-orm';
 import { ArrowLeft, ArrowRight, BookOpen, Calendar } from 'lucide-react';
-import { db } from '@/src/db/index.ts';
-import { websiteContent } from '@/src/db/schema.ts';
-import { ensureBaseSeeded } from '@/src/db/seed.ts';
+import { getPublicBlogPosts } from '@/src/lib/public-data';
 import {
   extractSubjectsAndExams,
   generateBlogPostJsonLd,
@@ -32,18 +29,8 @@ export async function generateMetadata({
     };
   }
 
-  await ensureBaseSeeded();
-  const [post] = await db
-    .select()
-    .from(websiteContent)
-    .where(
-      and(
-        eq(websiteContent.id, numericId),
-        eq(websiteContent.sectionType, 'blog'),
-        eq(websiteContent.isPublished, true)
-      )
-    )
-    .limit(1);
+  const posts = await getPublicBlogPosts();
+  const post = posts.find((p) => p.id === numericId);
 
   if (!post) {
     return {
@@ -69,14 +56,7 @@ export default async function BlogArticlePage({
     notFound();
   }
 
-  await ensureBaseSeeded();
-
-  const posts = await db
-    .select()
-    .from(websiteContent)
-    .where(and(eq(websiteContent.sectionType, 'blog'), eq(websiteContent.isPublished, true)))
-    .orderBy(asc(websiteContent.displayOrder), desc(websiteContent.updatedAt));
-
+  const posts = await getPublicBlogPosts();
   const post = posts.find((p) => p.id === numericId);
   if (!post) {
     notFound();
