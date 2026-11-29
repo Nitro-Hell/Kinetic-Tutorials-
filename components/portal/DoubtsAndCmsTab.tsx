@@ -252,8 +252,28 @@ export function CmsAndAnnouncementsPanel({
   const [bodyHi, setBodyHi] = useState('');
 
   const [annCategory, setAnnCategory] = useState('General');
+  const [annPriority, setAnnPriority] = useState<'Normal' | 'Important' | 'Urgent'>('Normal');
   const [annRole, setAnnRole] = useState('all');
+  const [annFileName, setAnnFileName] = useState('');
+  const [annFileMime, setAnnFileMime] = useState('');
+  const [annFileData, setAnnFileData] = useState('');
   const [msg, setMsg] = useState<string | null>(null);
+
+  const handleAnnFile = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (file.size > 4 * 1024 * 1024) {
+      setMsg('Attachment exceeds 4 MB limit.');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      setAnnFileName(file.name);
+      setAnnFileMime(file.type || 'application/pdf');
+      setAnnFileData(String(reader.result || ''));
+    };
+    reader.readAsDataURL(file);
+  };
 
   const handleSaveCms = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -298,13 +318,20 @@ export function CmsAndAnnouncementsPanel({
         body,
         bodyHi,
         category: annCategory,
+        priority: annPriority,
         targetRole: annRole,
+        attachmentName: annFileName || null,
+        attachmentMime: annFileMime || null,
+        attachmentData: annFileData || null,
       }),
     });
     if (res.ok) {
       setMsg('Internal announcement posted.');
       setTitle('');
       setBody('');
+      setAnnFileName('');
+      setAnnFileMime('');
+      setAnnFileData('');
       await onReload();
     }
   };
@@ -331,12 +358,17 @@ export function CmsAndAnnouncementsPanel({
             onSubmit={handleSaveAnn}
             className="rounded-xl bg-[#0B1224] border border-slate-800 p-5 space-y-3"
           >
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
               <input required value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Announcement Title" className="rounded-lg bg-[#060B18] border border-slate-800 px-3 py-2 text-xs text-white" />
               <select value={annCategory} onChange={(e) => setAnnCategory(e.target.value)} className="rounded-lg bg-[#060B18] border border-slate-800 px-3 py-2 text-xs text-white">
                 {['General', 'Class', 'Batch', 'Teacher', 'Examination', 'Timetable', 'Homework', 'Admission', 'Fee'].map((c) => (
                   <option key={c} value={c}>{c}</option>
                 ))}
+              </select>
+              <select value={annPriority} onChange={(e) => setAnnPriority(e.target.value as 'Normal' | 'Important' | 'Urgent')} className="rounded-lg bg-[#060B18] border border-slate-800 px-3 py-2 text-xs text-white">
+                <option value="Normal">Priority: Normal</option>
+                <option value="Important">Priority: Important</option>
+                <option value="Urgent">Priority: Urgent</option>
               </select>
               <select value={annRole} onChange={(e) => setAnnRole(e.target.value)} className="rounded-lg bg-[#060B18] border border-slate-800 px-3 py-2 text-xs text-white">
                 <option value="all">Public &amp; All Roles</option>
@@ -346,9 +378,17 @@ export function CmsAndAnnouncementsPanel({
               </select>
             </div>
             <textarea required rows={2} value={body} onChange={(e) => setBody(e.target.value)} placeholder="Notice message..." className="w-full rounded-lg bg-[#060B18] border border-slate-800 px-3 py-2 text-xs text-white" />
-            <button type="submit" className="px-5 py-2 rounded-lg bg-[#00D4FF] text-[#060B18] text-xs font-bold">
-              Post Announcement
-            </button>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <label className="inline-flex items-center gap-2 rounded-lg bg-[#060B18] border border-dashed border-slate-700 px-3 py-2 text-xs text-slate-300 cursor-pointer">
+                <span className="truncate max-w-[240px]">
+                  {annFileName || 'Optional PDF / Image Attachment (max 4 MB)'}
+                </span>
+                <input type="file" accept=".pdf,image/png,image/jpeg" onChange={handleAnnFile} className="hidden" />
+              </label>
+              <button type="submit" className="px-5 py-2 rounded-lg bg-[#00D4FF] text-[#060B18] text-xs font-bold">
+                Post Announcement
+              </button>
+            </div>
           </form>
         )}
 

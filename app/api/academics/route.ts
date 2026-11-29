@@ -21,14 +21,17 @@ import {
   recordAuditLog,
   validateUploadedFile,
 } from '@/src/lib/auth-server.ts';
+import { createStudentNotification, notifyBatchStudents } from '@/src/lib/student-helpers.ts';
 
 const markAttendanceSchema = z.object({
   batchId: z.number().int().positive(),
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  subject: z.string().max(100).optional(),
   entries: z.array(
     z.object({
       studentId: z.number().int().positive(),
-      status: z.enum(['Present', 'Absent', 'Late']),
+      status: z.enum(['Present', 'Absent', 'Late', 'Holiday']),
+      subject: z.string().max(100).optional(),
       remarks: z.string().max(200).optional(),
     })
   ),
@@ -38,7 +41,7 @@ const timetableSchema = z.object({
   batchId: z.number().int().positive(),
   teacherId: z.number().int().positive().optional().nullable(),
   subject: z.string().min(2).max(100),
-  dayOfWeek: z.enum(['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']),
+  dayOfWeek: z.enum(['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']),
   startTime: z.string().regex(/^\d{2}:\d{2}$/),
   endTime: z.string().regex(/^\d{2}:\d{2}$/),
   classroom: z.string().min(1).max(60),
@@ -219,6 +222,7 @@ export async function POST(req: NextRequest) {
       }
 
       for (const entry of parsed.data.entries) {
+        const subjectVal = entry.subject?.trim() || parsed.data.subject?.trim() || null;
         await db
           .insert(attendance)
           .values({
@@ -226,6 +230,7 @@ export async function POST(req: NextRequest) {
             studentId: entry.studentId,
             date: parsed.data.date,
             status: entry.status,
+            subject: subjectVal,
             remarks: entry.remarks || null,
             markedByUserId: authUser.id,
           })
@@ -233,6 +238,7 @@ export async function POST(req: NextRequest) {
             target: [attendance.batchId, attendance.studentId, attendance.date],
             set: {
               status: entry.status,
+              ...(subjectVal ? { subject: subjectVal } : {}),
               remarks: entry.remarks || null,
               markedByUserId: authUser.id,
               updatedAt: new Date(),
@@ -249,7 +255,11 @@ export async function POST(req: NextRequest) {
 
     // 2. Add Timetable Slot with Server-Side Teacher & Classroom Conflict Check
     if (resource === 'timetable') {
-      if (!hasAdminPermission(authUser, 'batches') && authUser.role !== 'super_admin') {
+      if (
+        authUser.role !== 'teacher' &&
+        !hasAdminPermission(authUser, 'batches') &&
+        authUser.role !== 'super_admin'
+      ) {
         return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
       }
       const parsed = timetableSchema.safeParse(body);
@@ -384,6 +394,15 @@ export async function POST(req: NextRequest) {
       await recordAuditLog(authUser, 'ASSIGNMENT_CREATED', 'assignment', created.id, {
         title: created.title,
       });
+      await notifyBatchStudents(created.batchId, {
+        dedupeKey: `homework:${created.id}`,
+        type: 'homework',
+        title: `New Homework: ${created.title}`,
+        titleHi: `नया गृहकार्य: ${created.title}`,
+        description: `${created.subject} — Due ${created.dueDate}`,
+        descriptionHi: `${created.subject} — अंतिम तिथि ${created.dueDate}`,
+        targetSection: 'homework',
+      });
       return NextResponse.json({ assignment: created }, { status: 201 });
     }
 
@@ -455,9 +474,52 @@ export async function PATCH(req: NextRequest) {
       .where(eq(assignmentSubmissions.id, parsed.data.submissionId))
       .returning();
 
+    if (updated) {
+      await createStudentNotification(updated.studentId, {
+        dedupeKey: `homework:reviewed:${updated.id}:${Date.now()}`,
+        type: 'homework',
+        title: 'Homework Reviewed',
+        titleHi: 'गृहकार्य की समीक्षा पूर्ण',
+        description:
+          updated.marksAwarded !== null
+            ? `Your submission was reviewed (${updated.marksAwarded} marks). Check teacher feedback.`
+            : 'Your teacher reviewed your homework submission. Check feedback.',
+        descriptionHi:
+          updated.marksAwarded !== null
+            ? `आपके गृहकार्य की समीक्षा हो गई है (${updated.marksAwarded} अंक)। शिक्षक की टिप्पणी देखें।`
+            : 'आपके शिक्षक ने गृहकार्य की समीक्षा की है। टिप्पणी देखें।',
+        targetSection: 'homework',
+      });
+    }
+
     return NextResponse.json({ submission: updated });
   } catch (error) {
     console.error('Review submission failed:', error);
     return NextResponse.json({ error: 'Unable to review submission.' }, { status: 500 });
+  }
+}
+
+export async function DELETE(req: NextRequest) {
+  try {
+    const authUser = await authenticateRequest(req);
+    if (
+      !authUser ||
+      (authUser.role !== 'teacher' &&
+        !hasAdminPermission(authUser, 'batches') &&
+        authUser.role !== 'super_admin')
+    ) {
+      return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+    }
+    const resource = req.nextUrl.searchParams.get('resource');
+    const id = Number(req.nextUrl.searchParams.get('id'));
+    if (resource === 'timetable' && Number.isInteger(id) && id > 0) {
+      await db.delete(timetables).where(eq(timetables.id, id));
+      await recordAuditLog(authUser, 'TIMETABLE_DELETED', 'timetable', id);
+      return NextResponse.json({ success: true });
+    }
+    return NextResponse.json({ error: 'Invalid delete parameters.' }, { status: 400 });
+  } catch (error) {
+    console.error('Academics DELETE failed:', error);
+    return NextResponse.json({ error: 'Unable to delete record.' }, { status: 500 });
   }
 }

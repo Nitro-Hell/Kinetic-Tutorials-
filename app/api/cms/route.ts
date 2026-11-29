@@ -29,7 +29,9 @@ import {
   hasAdminPermission,
   hashPassword,
   recordAuditLog,
+  validateUploadedFile,
 } from '@/src/lib/auth-server.ts';
+import { notifyAllActiveStudents, notifyBatchStudents } from '@/src/lib/student-helpers.ts';
 
 const cmsSchema = z.object({
   id: z.number().int().positive().optional(),
@@ -70,8 +72,12 @@ const announcementSchema = z.object({
     'Admission',
     'Fee',
   ]),
+  priority: z.enum(['Normal', 'Important', 'Urgent']).default('Normal'),
   targetRole: z.enum(['all', 'student', 'parent', 'teacher', 'admin']).default('all'),
   batchId: z.number().int().positive().optional().nullable(),
+  attachmentName: z.string().max(160).optional().nullable(),
+  attachmentMime: z.string().max(80).optional().nullable(),
+  attachmentData: z.string().optional().nullable(),
 });
 
 export async function GET(req: NextRequest) {
@@ -111,16 +117,53 @@ export async function POST(req: NextRequest) {
       if (!parsed.success) {
         return NextResponse.json({ error: 'Invalid announcement payload.' }, { status: 400 });
       }
+      const fileCheck = validateUploadedFile(
+        parsed.data.attachmentName,
+        parsed.data.attachmentMime,
+        parsed.data.attachmentData
+      );
+      if (!fileCheck.ok) {
+        return NextResponse.json({ error: fileCheck.error }, { status: 400 });
+      }
       const [created] = await db
         .insert(announcements)
         .values({
-          ...parsed.data,
+          title: parsed.data.title.trim(),
+          titleHi: parsed.data.titleHi?.trim() || null,
+          body: parsed.data.body.trim(),
+          bodyHi: parsed.data.bodyHi?.trim() || null,
+          category: parsed.data.category,
+          priority: parsed.data.priority,
+          targetRole: parsed.data.targetRole,
+          batchId: parsed.data.batchId ?? null,
+          attachmentName: fileCheck.sanitizedName || null,
+          attachmentMime: fileCheck.sanitizedName ? (parsed.data.attachmentMime || 'application/pdf') : null,
+          attachmentData: fileCheck.sanitizedName ? parsed.data.attachmentData || null : null,
           createdByUserId: authUser.id,
         })
         .returning();
       await recordAuditLog(authUser, 'ANNOUNCEMENT_POSTED', 'announcement', created.id, {
         title: created.title,
+        priority: created.priority,
       });
+
+      if (created.targetRole === 'all' || created.targetRole === 'student') {
+        const notifPayload = {
+          dedupeKey: `announcement:${created.id}`,
+          type: 'announcement' as const,
+          title: created.title,
+          titleHi: created.titleHi || created.title,
+          description: created.body.slice(0, 140),
+          descriptionHi: (created.bodyHi || created.body).slice(0, 140),
+          targetSection: 'announcements' as const,
+        };
+        if (created.batchId) {
+          await notifyBatchStudents(created.batchId, notifPayload);
+        } else {
+          await notifyAllActiveStudents(notifPayload);
+        }
+      }
+
       return NextResponse.json({ announcement: created }, { status: 201 });
     }
 

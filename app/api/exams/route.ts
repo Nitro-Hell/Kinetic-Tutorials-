@@ -17,6 +17,7 @@ import {
   hasAdminPermission,
   recordAuditLog,
 } from '@/src/lib/auth-server.ts';
+import { notifyBatchStudents } from '@/src/lib/student-helpers.ts';
 
 const questionSchema = z.object({
   questionText: z.string().min(5).max(1200),
@@ -47,6 +48,8 @@ const examSchema = z.object({
   batchId: z.number().int().positive(),
   subject: z.string().min(2).max(80),
   scheduledDate: z.string().min(4).max(30),
+  startTime: z.string().regex(/^\d{2}:\d{2}$/).default('10:00'),
+  syllabus: z.string().max(1500).optional().nullable(),
   durationMinutes: z.number().int().min(5).max(360),
   maxMarks: z.number().int().min(1).max(1000),
   negativeMarkingEnabled: z.boolean().default(false),
@@ -221,10 +224,23 @@ export async function POST(req: NextRequest) {
       }
       const [created] = await db
         .insert(examinations)
-        .values({ ...parsed.data, createdByUserId: authUser.id })
+        .values({
+          ...parsed.data,
+          syllabus: parsed.data.syllabus?.trim() || null,
+          createdByUserId: authUser.id,
+        })
         .returning();
       await recordAuditLog(authUser, 'EXAM_CREATED', 'examination', created.id, {
         title: created.title,
+      });
+      await notifyBatchStudents(created.batchId, {
+        dedupeKey: `test:${created.id}`,
+        type: 'test',
+        title: `Upcoming Test: ${created.title}`,
+        titleHi: `आगामी परीक्षा: ${created.title}`,
+        description: `${created.subject} on ${created.scheduledDate} at ${created.startTime} (${created.maxMarks} marks)`,
+        descriptionHi: `${created.subject} — ${created.scheduledDate}, समय ${created.startTime} (${created.maxMarks} अंक)`,
+        targetSection: 'tests',
       });
       return NextResponse.json({ examination: created }, { status: 201 });
     }
@@ -377,5 +393,56 @@ export async function POST(req: NextRequest) {
   } catch (error) {
     console.error('Exams POST failed:', error);
     return NextResponse.json({ error: 'Unable to save examination record.' }, { status: 500 });
+  }
+}
+
+export async function PATCH(req: NextRequest) {
+  try {
+    const authUser = await authenticateRequest(req);
+    if (!authUser || (authUser.role !== 'teacher' && !hasAdminPermission(authUser, 'examinations'))) {
+      return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+    }
+    const body = await req.json();
+    const id = Number(body.id);
+    if (!Number.isInteger(id) || id <= 0) {
+      return NextResponse.json({ error: 'Valid examination ID required.' }, { status: 400 });
+    }
+    const [updated] = await db
+      .update(examinations)
+      .set({
+        ...(body.title ? { title: String(body.title).trim() } : {}),
+        ...(body.subject ? { subject: String(body.subject).trim() } : {}),
+        ...(body.scheduledDate ? { scheduledDate: String(body.scheduledDate) } : {}),
+        ...(body.startTime ? { startTime: String(body.startTime) } : {}),
+        ...(body.syllabus !== undefined ? { syllabus: body.syllabus ? String(body.syllabus).trim() : null } : {}),
+        ...(body.maxMarks ? { maxMarks: Number(body.maxMarks) } : {}),
+        ...(body.status ? { status: String(body.status) } : {}),
+      })
+      .where(eq(examinations.id, id))
+      .returning();
+    await recordAuditLog(authUser, 'EXAM_UPDATED', 'examination', id);
+    return NextResponse.json({ examination: updated });
+  } catch (error) {
+    console.error('Exams PATCH failed:', error);
+    return NextResponse.json({ error: 'Unable to update examination.' }, { status: 500 });
+  }
+}
+
+export async function DELETE(req: NextRequest) {
+  try {
+    const authUser = await authenticateRequest(req);
+    if (!authUser || (authUser.role !== 'teacher' && !hasAdminPermission(authUser, 'examinations'))) {
+      return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+    }
+    const id = Number(req.nextUrl.searchParams.get('id'));
+    if (!Number.isInteger(id) || id <= 0) {
+      return NextResponse.json({ error: 'Valid examination ID required.' }, { status: 400 });
+    }
+    await db.delete(examinations).where(eq(examinations.id, id));
+    await recordAuditLog(authUser, 'EXAM_DELETED', 'examination', id);
+    return NextResponse.json({ success: true });
+  } catch (error) {
+    console.error('Exams DELETE failed:', error);
+    return NextResponse.json({ error: 'Unable to delete examination.' }, { status: 500 });
   }
 }

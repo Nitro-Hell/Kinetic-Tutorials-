@@ -94,7 +94,8 @@ export function AttendancePanel({
   const canMark = user.role === 'super_admin' || user.role === 'admin' || user.role === 'teacher';
   const [selectedBatch, setSelectedBatch] = useState(batches[0]?.id ? String(batches[0].id) : '');
   const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
-  const [marks, setMarks] = useState<Record<number, 'Present' | 'Absent' | 'Late'>>({});
+  const [attSubject, setAttSubject] = useState('');
+  const [marks, setMarks] = useState<Record<number, 'Present' | 'Absent' | 'Late' | 'Holiday'>>({});
   const [feedback, setFeedback] = useState<string | null>(null);
 
   const handleSave = async () => {
@@ -109,6 +110,7 @@ export function AttendancePanel({
         resource: 'attendance',
         batchId: Number(selectedBatch),
         date,
+        subject: attSubject.trim() || undefined,
         entries,
       }),
     });
@@ -164,6 +166,13 @@ export function AttendancePanel({
               onChange={(e) => setDate(e.target.value)}
               className="rounded-lg bg-[#060B18] border border-slate-800 px-3 py-2 text-xs text-white"
             />
+            <input
+              type="text"
+              value={attSubject}
+              onChange={(e) => setAttSubject(e.target.value)}
+              placeholder="Subject (optional, e.g. Physics)"
+              className="rounded-lg bg-[#060B18] border border-slate-800 px-3 py-2 text-xs text-white"
+            />
             <button
               type="button"
               onClick={handleSave}
@@ -182,15 +191,15 @@ export function AttendancePanel({
               students.map((st) => {
                 const current = marks[st.id] ?? 'Present';
                 return (
-                  <div key={st.id} className="py-2.5 flex items-center justify-between gap-4">
+                  <div key={st.id} className="py-2.5 flex flex-wrap items-center justify-between gap-4">
                     <div>
                       <span className="text-sm font-medium text-white">{st.fullName}</span>
                       <span className="ml-2 font-mono text-xs text-slate-500">
                         {st.rollNumber} · {st.currentClass}
                       </span>
                     </div>
-                    <div className="flex items-center gap-1.5">
-                      {(['Present', 'Absent', 'Late'] as const).map((status) => (
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      {(['Present', 'Absent', 'Late', 'Holiday'] as const).map((status) => (
                         <button
                           key={status}
                           type="button"
@@ -201,7 +210,9 @@ export function AttendancePanel({
                                 ? 'bg-[#39FF14] text-[#060B18]'
                                 : status === 'Absent'
                                   ? 'bg-rose-500 text-white'
-                                  : 'bg-amber-400 text-[#060B18]'
+                                  : status === 'Holiday'
+                                    ? 'bg-[#00D4FF] text-[#060B18]'
+                                    : 'bg-amber-400 text-[#060B18]'
                               : 'bg-[#060B18] border border-slate-800 text-slate-400'
                           }`}
                         >
@@ -294,7 +305,7 @@ export function TimetablePanel({
   apiFetch: (url: string, init?: RequestInit) => Promise<Response>;
   onReload: () => Promise<void>;
 }) {
-  const canEdit = user.role === 'super_admin' || user.role === 'admin';
+  const canEdit = user.role === 'super_admin' || user.role === 'admin' || user.role === 'teacher';
   const [batchId, setBatchId] = useState(batches[0]?.id ? String(batches[0].id) : '');
   const [teacherId, setTeacherId] = useState(teachers[0]?.id ? String(teachers[0].id) : '');
   const [subject, setSubject] = useState('Physics');
@@ -396,7 +407,7 @@ export function TimetablePanel({
             onChange={(e) => setDayOfWeek(e.target.value)}
             className="rounded-lg bg-[#060B18] border border-slate-800 px-3 py-2 text-xs text-white"
           >
-            {['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'].map((d) => (
+            {['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'].map((d) => (
               <option key={d} value={d}>
                 {d}
               </option>

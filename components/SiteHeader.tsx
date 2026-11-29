@@ -29,6 +29,7 @@ const EXPLORE_LINKS = [
   { href: '/careers', key: 'pageCareers' },
   { href: '/faqs', key: 'pageFaqs' },
   { href: '/track', key: 'pageTrack' },
+  { href: '/student', key: 'sdPortalTitle' },
 ];
 
 export function SiteHeader({ onOpenEnquiry }: SiteHeaderProps) {

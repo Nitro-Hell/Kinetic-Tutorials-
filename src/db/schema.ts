@@ -23,6 +23,7 @@ export const users = pgTable(
     passwordHash: text('password_hash'),
     role: text('role').notNull().default('student'), // super_admin | admin | teacher | student | parent
     permissions: jsonb('permissions').$type<string[]>().notNull().default([]),
+    preferredLanguage: text('preferred_language').notNull().default('en'), // en | hi
     isActive: boolean('is_active').notNull().default(true),
     createdAt: timestamp('created_at').defaultNow().notNull(),
     updatedAt: timestamp('updated_at').defaultNow().notNull(),
@@ -87,6 +88,14 @@ export const students = pgTable(
     address: text('address'),
     academicSession: text('academic_session').notNull().default('2026-27'),
     status: text('status').notNull().default('Active'), // Active | Inactive | Alumni
+    approvedPhotoData: text('approved_photo_data'),
+    approvedPhotoMime: text('approved_photo_mime'),
+    pendingPhotoData: text('pending_photo_data'),
+    pendingPhotoMime: text('pending_photo_mime'),
+    photoStatus: text('photo_status').notNull().default('None'), // None | Pending | Approved | Rejected
+    photoRejectionReason: text('photo_rejection_reason'),
+    photoSubmittedAt: timestamp('photo_submitted_at'),
+    photoReviewedAt: timestamp('photo_reviewed_at'),
     createdAt: timestamp('created_at').defaultNow().notNull(),
   },
   (table) => [index('students_class_idx').on(table.currentClass)]
@@ -261,7 +270,8 @@ export const attendance = pgTable(
       .references(() => students.id, { onDelete: 'cascade' })
       .notNull(),
     date: text('date').notNull(), // YYYY-MM-DD
-    status: text('status').notNull().default('Present'), // Present | Absent | Late
+    status: text('status').notNull().default('Present'), // Present | Absent | Late | Holiday
+    subject: text('subject'),
     remarks: text('remarks'),
     markedByUserId: integer('marked_by_user_id').references(() => users.id, { onDelete: 'set null' }),
     updatedAt: timestamp('updated_at').defaultNow().notNull(),
@@ -350,6 +360,9 @@ export const assignmentSubmissions = pgTable(
       .notNull(),
     responseText: text('response_text').notNull(),
     attachmentName: text('attachment_name'),
+    attachmentMime: text('attachment_mime'),
+    attachmentData: text('attachment_data'),
+    attachmentSizeBytes: integer('attachment_size_bytes').notNull().default(0),
     status: text('status').notNull().default('Submitted'), // Submitted | Reviewed | Completed
     teacherFeedback: text('teacher_feedback'),
     marksAwarded: integer('marks_awarded'),
@@ -393,6 +406,8 @@ export const examinations = pgTable(
       .notNull(),
     subject: text('subject').notNull(),
     scheduledDate: text('scheduled_date').notNull(),
+    startTime: text('start_time').notNull().default('10:00'),
+    syllabus: text('syllabus'),
     durationMinutes: integer('duration_minutes').notNull().default(60),
     maxMarks: integer('max_marks').notNull().default(100),
     negativeMarkingEnabled: boolean('negative_marking_enabled').notNull().default(false),
@@ -470,12 +485,60 @@ export const announcements = pgTable(
     body: text('body').notNull(),
     bodyHi: text('body_hi'),
     category: text('category').notNull().default('General'),
+    priority: text('priority').notNull().default('Normal'), // Normal | Important | Urgent
     targetRole: text('target_role').notNull().default('all'),
     batchId: integer('batch_id').references(() => batches.id, { onDelete: 'set null' }),
+    attachmentName: text('attachment_name'),
+    attachmentMime: text('attachment_mime'),
+    attachmentData: text('attachment_data'),
     createdByUserId: integer('created_by_user_id').references(() => users.id, { onDelete: 'set null' }),
     createdAt: timestamp('created_at').defaultNow().notNull(),
   },
   (table) => [index('announcements_role_idx').on(table.targetRole)]
+);
+
+// 15b. Student OTP Authentication Challenges
+export const studentOtpChallenges = pgTable(
+  'student_otp_challenges',
+  {
+    id: serial('id').primaryKey(),
+    studentId: integer('student_id')
+      .references(() => students.id, { onDelete: 'cascade' })
+      .notNull(),
+    phoneNormalized: text('phone_normalized').notNull(),
+    otpHash: text('otp_hash').notNull(),
+    attempts: integer('attempts').notNull().default(0),
+    maxAttempts: integer('max_attempts').notNull().default(5),
+    expiresAt: timestamp('expires_at').notNull(),
+    consumedAt: timestamp('consumed_at'),
+    ipAddress: text('ip_address'),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (table) => [index('otp_phone_created_idx').on(table.phoneNormalized, table.createdAt)]
+);
+
+// 15c. Deduplicated Student Dashboard Notifications
+export const studentNotifications = pgTable(
+  'student_notifications',
+  {
+    id: serial('id').primaryKey(),
+    studentId: integer('student_id')
+      .references(() => students.id, { onDelete: 'cascade' })
+      .notNull(),
+    dedupeKey: text('dedupe_key').notNull(),
+    type: text('type').notNull(), // announcement | test | homework | deadline | photo
+    title: text('title').notNull(),
+    titleHi: text('title_hi'),
+    description: text('description').notNull(),
+    descriptionHi: text('description_hi'),
+    targetSection: text('target_section').notNull().default('dashboard'),
+    isRead: boolean('is_read').notNull().default(false),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex('student_notif_dedupe_idx').on(table.studentId, table.dedupeKey),
+    index('student_notif_student_idx').on(table.studentId, table.createdAt),
+  ]
 );
 
 // 16. Website CMS Content

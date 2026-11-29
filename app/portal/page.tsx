@@ -4,6 +4,7 @@ import React from 'react';
 import { useAuth } from '@/components/Providers';
 import { PortalLoginView } from '@/components/portal/PortalLoginView';
 import { PortalWorkspace } from '@/components/portal/PortalWorkspace';
+import { StudentDashboard } from '@/components/student/StudentDashboard';
 
 export default function PortalPage() {
   const { user, loading } = useAuth();
@@ -18,6 +19,10 @@ export default function PortalPage() {
 
   if (!user) {
     return <PortalLoginView />;
+  }
+
+  if (user.role === 'student') {
+    return <StudentDashboard />;
   }
 
   return <PortalWorkspace />;

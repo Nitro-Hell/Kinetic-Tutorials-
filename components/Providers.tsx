@@ -12,6 +12,7 @@ export interface SessionUser {
   fullName: string;
   role: 'super_admin' | 'admin' | 'teacher' | 'student' | 'parent';
   permissions: string[];
+  preferredLanguage?: 'en' | 'hi';
 }
 
 export interface AuthState {
@@ -24,6 +25,7 @@ export interface AuthState {
   linkedStudents: Array<Record<string, unknown>>;
   signInWithGoogle: () => Promise<void>;
   signInWithEmail: (email: string, password: string) => Promise<{ ok: boolean; error?: string }>;
+  signInWithOtpToken: (bearerToken: string) => Promise<boolean>;
   signOut: () => Promise<void>;
   apiFetch: (url: string, init?: RequestInit) => Promise<Response>;
   refreshProfile: () => Promise<void>;
@@ -51,6 +53,7 @@ const AuthContext = createContext<AuthState>({
   linkedStudents: [],
   signInWithGoogle: async () => {},
   signInWithEmail: async () => ({ ok: false }),
+  signInWithOtpToken: async () => false,
   signOut: async () => {},
   apiFetch: async () => new Response(),
   refreshProfile: async () => {},
@@ -73,12 +76,25 @@ export function Providers({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
-  const setLang = useCallback((next: Lang) => {
-    setLangState(next);
-    if (typeof document !== 'undefined') {
-      document.documentElement.lang = next;
-    }
-  }, []);
+  const setLang = useCallback(
+    (next: Lang) => {
+      setLangState(next);
+      if (typeof document !== 'undefined') {
+        document.documentElement.lang = next;
+      }
+      if (token) {
+        fetch('/api/student/preferences', {
+          method: 'PATCH',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({ preferredLanguage: next }),
+        }).catch(() => {});
+      }
+    },
+    [token]
+  );
 
   const t = useCallback((key: string) => translate(lang, key), [lang]);
 
@@ -99,6 +115,12 @@ export function Providers({ children }: { children: React.ReactNode }) {
       setStudentProfile(data.studentProfile ?? null);
       setParentProfile(data.parentProfile ?? null);
       setLinkedStudents(data.linkedStudents ?? []);
+      if (data.user?.preferredLanguage === 'hi' || data.user?.preferredLanguage === 'en') {
+        setLangState(data.user.preferredLanguage);
+        if (typeof document !== 'undefined') {
+          document.documentElement.lang = data.user.preferredLanguage;
+        }
+      }
       return true;
     } catch {
       return false;
@@ -152,6 +174,13 @@ export function Providers({ children }: { children: React.ReactNode }) {
       } catch {
         return { ok: false, error: 'Network error. Please check your connection.' };
       }
+    },
+    [loadProfileWithToken]
+  );
+
+  const signInWithOtpToken = useCallback(
+    async (bearerToken: string): Promise<boolean> => {
+      return loadProfileWithToken(bearerToken);
     },
     [loadProfileWithToken]
   );
@@ -213,6 +242,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
           linkedStudents,
           signInWithGoogle,
           signInWithEmail,
+          signInWithOtpToken,
           signOut,
           apiFetch,
           refreshProfile,

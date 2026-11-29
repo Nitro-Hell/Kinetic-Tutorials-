@@ -28,6 +28,7 @@ export interface AuthUser {
   fullName: string;
   role: UserRole;
   permissions: string[];
+  preferredLanguage: 'en' | 'hi';
 }
 
 const OWNER_EMAILS = ['anju00754@gmail.com'];
@@ -173,6 +174,7 @@ export async function authenticateRequest(req: NextRequest): Promise<AuthUser | 
         fullName: u.fullName,
         role: u.role as UserRole,
         permissions: u.permissions ?? [],
+        preferredLanguage: u.preferredLanguage === 'hi' ? 'hi' : 'en',
       };
     } catch (error) {
       console.error('Session lookup failed:', error);
@@ -193,6 +195,7 @@ export async function authenticateRequest(req: NextRequest): Promise<AuthUser | 
       fullName: dbUser.fullName,
       role: dbUser.role as UserRole,
       permissions: dbUser.permissions ?? [],
+      preferredLanguage: dbUser.preferredLanguage === 'hi' ? 'hi' : 'en',
     };
   } catch (error) {
     console.error('Firebase token verification failed:', error);

@@ -15,6 +15,7 @@ import {
   hasAdminPermission,
   recordAuditLog,
 } from '@/src/lib/auth-server.ts';
+import { createStudentNotification } from '@/src/lib/student-helpers.ts';
 
 const createStudentSchema = z.object({
   fullName: z.string().min(2).max(120),
@@ -236,6 +237,76 @@ export async function PATCH(req: NextRequest) {
     }
 
     const id = Number(body.id);
+    if (!Number.isInteger(id) || id <= 0) {
+      return NextResponse.json({ error: 'Valid student ID required.' }, { status: 400 });
+    }
+
+    // Profile Photograph Approval / Rejection Workflow
+    if (body.action === 'approve_photo') {
+      const existingRows = await db.select().from(students).where(eq(students.id, id)).limit(1);
+      if (existingRows.length === 0) {
+        return NextResponse.json({ error: 'Student not found.' }, { status: 404 });
+      }
+      const st = existingRows[0];
+      if (!st.pendingPhotoData || !st.pendingPhotoMime) {
+        return NextResponse.json({ error: 'No pending photograph to approve.' }, { status: 400 });
+      }
+      const now = new Date();
+      const [updated] = await db
+        .update(students)
+        .set({
+          approvedPhotoData: st.pendingPhotoData,
+          approvedPhotoMime: st.pendingPhotoMime,
+          pendingPhotoData: null,
+          pendingPhotoMime: null,
+          photoStatus: 'Approved',
+          photoRejectionReason: null,
+          photoReviewedAt: now,
+        })
+        .where(eq(students.id, id))
+        .returning();
+
+      await recordAuditLog(authUser, 'STUDENT_PHOTO_APPROVED', 'student', id);
+      await createStudentNotification(id, {
+        dedupeKey: `photo:approved:${now.getTime()}`,
+        type: 'photo',
+        title: 'Profile Photo Approved',
+        titleHi: 'प्रोफ़ाइल फ़ोटो स्वीकृत',
+        description: 'Your uploaded profile photograph has been approved and is now live on your dashboard.',
+        descriptionHi: 'आपका अपलोड किया गया प्रोफ़ाइल फ़ोटो स्वीकृत हो गया है और अब आपके डैशबोर्ड पर दिखाई दे रहा है।',
+        targetSection: 'profile',
+      });
+      return NextResponse.json({ student: updated });
+    }
+
+    if (body.action === 'reject_photo') {
+      const reason = String(body.rejectionReason || 'Please upload a clear front-facing student photograph.').trim().slice(0, 240);
+      const now = new Date();
+      const [updated] = await db
+        .update(students)
+        .set({
+          pendingPhotoData: null,
+          pendingPhotoMime: null,
+          photoStatus: 'Rejected',
+          photoRejectionReason: reason,
+          photoReviewedAt: now,
+        })
+        .where(eq(students.id, id))
+        .returning();
+
+      await recordAuditLog(authUser, 'STUDENT_PHOTO_REJECTED', 'student', id, { reason });
+      await createStudentNotification(id, {
+        dedupeKey: `photo:rejected:${now.getTime()}`,
+        type: 'photo',
+        title: 'Profile Photo Needs Re-upload',
+        titleHi: 'प्रोफ़ाइल फ़ोटो पुनः अपलोड करें',
+        description: `Admin feedback: ${reason}`,
+        descriptionHi: `प्रशासन टिप्पणी: ${reason}`,
+        targetSection: 'profile',
+      });
+      return NextResponse.json({ student: updated });
+    }
+
     const [updated] = await db
       .update(students)
       .set({

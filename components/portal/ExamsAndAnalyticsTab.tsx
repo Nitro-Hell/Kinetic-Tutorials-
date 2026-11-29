@@ -111,6 +111,8 @@ export function ExamsAndAnalyticsPanel({
   const [eBatchId, setEBatchId] = useState(batches[0]?.id ? String(batches[0].id) : '');
   const [eSubject, setESubject] = useState('Physics');
   const [eDate, setEDate] = useState(new Date().toISOString().slice(0, 10));
+  const [eStartTime, setEStartTime] = useState('10:00');
+  const [eSyllabus, setESyllabus] = useState('');
   const [eDuration, setEDuration] = useState('60');
   const [eMaxMarks, setEMaxMarks] = useState('40');
   const [eNeg, setENeg] = useState(true);
@@ -173,6 +175,8 @@ export function ExamsAndAnalyticsPanel({
         batchId: Number(eBatchId),
         subject: eSubject,
         scheduledDate: eDate,
+        startTime: eStartTime,
+        syllabus: eSyllabus,
         durationMinutes: Number(eDuration) || 60,
         maxMarks: Number(eMaxMarks) || 100,
         negativeMarkingEnabled: eNeg,
@@ -183,6 +187,7 @@ export function ExamsAndAnalyticsPanel({
     if (res.ok) {
       setMsg('Examination scheduled and published to batch.');
       setETitle('');
+      setESyllabus('');
       setSelectedQIds([]);
       await onReload();
     }
@@ -533,13 +538,22 @@ export function ExamsAndAnalyticsPanel({
                   placeholder="Subject"
                   className="rounded-lg bg-[#060B18] border border-slate-800 px-3 py-2 text-xs text-white"
                 />
-                <input
-                  type="date"
-                  required
-                  value={eDate}
-                  onChange={(e) => setEDate(e.target.value)}
-                  className="rounded-lg bg-[#060B18] border border-slate-800 px-3 py-2 text-xs text-white"
-                />
+                <div className="flex gap-2">
+                  <input
+                    type="date"
+                    required
+                    value={eDate}
+                    onChange={(e) => setEDate(e.target.value)}
+                    className="w-3/5 rounded-lg bg-[#060B18] border border-slate-800 px-3 py-2 text-xs text-white"
+                  />
+                  <input
+                    type="time"
+                    required
+                    value={eStartTime}
+                    onChange={(e) => setEStartTime(e.target.value)}
+                    className="w-2/5 rounded-lg bg-[#060B18] border border-slate-800 px-2 py-2 text-xs font-mono text-white"
+                  />
+                </div>
                 <div className="flex gap-2">
                   <input
                     type="number"
@@ -556,6 +570,13 @@ export function ExamsAndAnalyticsPanel({
                     className="w-1/2 rounded-lg bg-[#060B18] border border-slate-800 px-3 py-2 text-xs font-mono text-white"
                   />
                 </div>
+                <textarea
+                  rows={2}
+                  value={eSyllabus}
+                  onChange={(e) => setESyllabus(e.target.value)}
+                  placeholder="Complete test syllabus (chapters, topics, NCERT exercises)..."
+                  className="sm:col-span-2 lg:col-span-4 rounded-lg bg-[#060B18] border border-slate-800 px-3 py-2 text-xs text-white"
+                />
               </div>
 
               {questions.length > 0 && (

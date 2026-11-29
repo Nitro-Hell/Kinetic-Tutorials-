@@ -13,6 +13,10 @@ interface StudentRow {
   phone: string;
   academicSession: string;
   status: string;
+  approvedPhotoData?: string | null;
+  pendingPhotoData?: string | null;
+  photoStatus?: string;
+  photoRejectionReason?: string | null;
 }
 
 interface TeacherRow {
@@ -92,6 +96,23 @@ export function StudentsBatchesPanel({
 
   // Course fee quick edit
   const [feeEdits, setFeeEdits] = useState<Record<number, string>>({});
+  // Student photo rejection reason
+  const [rejectReasons, setRejectReasons] = useState<Record<number, string>>({});
+
+  const handlePhotoReview = async (studentId: number, action: 'approve_photo' | 'reject_photo') => {
+    const res = await apiFetch('/api/students', {
+      method: 'PATCH',
+      body: JSON.stringify({
+        id: studentId,
+        action,
+        rejectionReason: rejectReasons[studentId] || undefined,
+      }),
+    });
+    if (res.ok) {
+      setMsg(action === 'approve_photo' ? 'Student profile photograph approved.' : 'Student profile photograph rejected.');
+      await onReload();
+    }
+  };
 
   const handleAddStudent = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -333,6 +354,70 @@ export function StudentsBatchesPanel({
       {msg && (
         <div className="rounded-lg bg-emerald-950/60 border border-emerald-700/60 px-4 py-2.5 text-xs text-emerald-200">
           {msg}
+        </div>
+      )}
+
+      {/* Pending Student Profile Photo Approvals */}
+      {canEdit && students.some((st) => st.photoStatus === 'Pending' && st.pendingPhotoData) && (
+        <div className="rounded-xl bg-[#0B1224] border border-[#00D4FF]/40 p-5 space-y-4">
+          <div>
+            <h3 className="text-sm font-bold text-[#00D4FF]">
+              Pending Student Profile Photo Approvals
+            </h3>
+            <p className="text-xs text-slate-400">
+              Review student-uploaded photographs before they appear on the Student Dashboard.
+            </p>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {students
+              .filter((st) => st.photoStatus === 'Pending' && st.pendingPhotoData)
+              .map((st) => (
+                <div
+                  key={st.id}
+                  className="rounded-xl bg-[#060B18] border border-slate-800 p-4 flex flex-col sm:flex-row gap-4 items-start"
+                >
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={st.pendingPhotoData!}
+                    alt={`${st.fullName} pending photo`}
+                    className="w-20 h-20 rounded-xl object-cover border border-[#00D4FF]/40 shrink-0"
+                  />
+                  <div className="flex-1 min-w-0 space-y-2.5 w-full">
+                    <div>
+                      <div className="text-sm font-bold text-white">{st.fullName}</div>
+                      <div className="text-xs text-slate-400">
+                        {st.currentClass} · {st.phone}
+                      </div>
+                    </div>
+                    <input
+                      type="text"
+                      value={rejectReasons[st.id] ?? ''}
+                      onChange={(e) =>
+                        setRejectReasons((prev) => ({ ...prev, [st.id]: e.target.value }))
+                      }
+                      placeholder="Optional rejection reason..."
+                      className="w-full rounded-lg bg-[#0B1224] border border-slate-800 px-3 py-1.5 text-xs text-white"
+                    />
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => handlePhotoReview(st.id, 'approve_photo')}
+                        className="px-3.5 py-1.5 rounded-lg bg-[#39FF14] text-[#050914] text-xs font-bold"
+                      >
+                        Approve Photo
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handlePhotoReview(st.id, 'reject_photo')}
+                        className="px-3.5 py-1.5 rounded-lg border border-rose-500/60 bg-rose-950/40 text-rose-300 text-xs font-semibold"
+                      >
+                        Reject
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              ))}
+          </div>
         </div>
       )}
 
