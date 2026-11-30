@@ -143,8 +143,39 @@ export function StudentDashboard() {
   );
 
   useEffect(() => {
-    loadDashboard(false);
-  }, [loadDashboard]);
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await apiFetch('/api/student/dashboard');
+        if (cancelled) return;
+        if (res.status === 401) {
+          setSessionExpired(true);
+          setData(null);
+          return;
+        }
+        const payload = await res.json();
+        if (cancelled) return;
+        if (!res.ok) {
+          setError(payload.error || 'Unable to load student dashboard.');
+          return;
+        }
+        setSessionExpired(false);
+        setError(null);
+        setData(payload as StudentDashboardPayload);
+      } catch {
+        if (!cancelled) {
+          setError('Network error while loading your dashboard. Please check your connection.');
+        }
+      } finally {
+        if (!cancelled) {
+          setLoading(false);
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [apiFetch]);
 
   const handleOpenFile = useCallback(
     async (type: FileResourceType, id: number, mode: 'preview' | 'download') => {

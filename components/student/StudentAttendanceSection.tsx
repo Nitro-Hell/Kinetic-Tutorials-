@@ -15,15 +15,17 @@ const DAY_HEADERS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 export function StudentAttendanceSection({ attendance }: Props) {
   const { t } = useLang();
 
+  const { records } = attendance;
+
   // Default calendar to the month of the most recent attendance record, or current month
   const initialDate = useMemo(() => {
-    if (attendance.records.length > 0) {
-      const [y, m] = attendance.records[0].date.split('-').map(Number);
+    if (records.length > 0) {
+      const [y, m] = records[0].date.split('-').map(Number);
       if (y && m) return new Date(y, m - 1, 1);
     }
     const now = new Date();
     return new Date(now.getFullYear(), now.getMonth(), 1);
-  }, [attendance.records]);
+  }, [records]);
 
   const [viewMonth, setViewMonth] = useState<Date>(initialDate);
 
@@ -33,14 +35,14 @@ export function StudentAttendanceSection({ attendance }: Props) {
   const daysInMonth = new Date(year, month + 1, 0).getDate();
 
   const recordByDate = useMemo(() => {
-    const map = new Map<string, (typeof attendance.records)[number]>();
-    for (const r of attendance.records) {
+    const map = new Map<string, (typeof records)[number]>();
+    for (const r of records) {
       if (!map.has(r.date)) {
         map.set(r.date, r);
       }
     }
     return map;
-  }, [attendance.records]);
+  }, [records]);
 
   const calendarCells = useMemo(() => {
     const cells: Array<{ day: number | null; dateStr?: string }> = [];
