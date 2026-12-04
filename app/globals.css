@@ -109,7 +109,7 @@
   }
 }
 
-/* Continuous ambient & black-hole loops used inside CinematicIntro */
+/* Continuous ambient, neon typography & black-hole loops used inside CinematicIntro */
 @keyframes kt-blackhole-rotate {
   from {
     transform: rotate(0deg);
@@ -121,8 +121,8 @@
 
 @keyframes kt-blackhole-shimmer {
   0%, 100% {
-    transform: rotate(-14deg) scaleX(0.98);
-    opacity: 0.82;
+    transform: rotate(-14deg) scaleX(0.96);
+    opacity: 0.84;
   }
   50% {
     transform: rotate(-14deg) scaleX(1.1);
@@ -130,26 +130,36 @@
   }
 }
 
-@keyframes kt-fog-drift {
-  0%, 100% {
-    transform: translate3d(0, 0, 0) scale(1);
-  }
-  50% {
-    transform: translate3d(24px, -14px, 0) scale(1.08);
-  }
-}
-
 .kt-blackhole-spin {
-  animation: kt-blackhole-rotate 4.2s linear infinite;
+  animation: kt-blackhole-rotate 3.8s linear infinite;
 }
 
 .kt-blackhole-disk {
-  animation: kt-blackhole-shimmer 2.4s ease-in-out infinite;
+  animation: kt-blackhole-shimmer 2.2s ease-in-out infinite;
 }
 
-.kt-intro-fog {
-  animation: kt-fog-drift 6s ease-in-out infinite;
+.kt-neon-green-text {
+  color: #39ff14;
+  text-shadow:
+    0 0 10px rgba(57, 255, 20, 0.95),
+    0 0 28px rgba(57, 255, 20, 0.7),
+    0 0 64px rgba(57, 255, 20, 0.42);
 }
+
+.kt-neon-blue-text {
+  color: #00d4ff;
+  text-shadow:
+    0 0 10px rgba(0, 212, 255, 0.95),
+    0 0 28px rgba(0, 212, 255, 0.7),
+    0 0 62px rgba(0, 212, 255, 0.4);
+}
+
+.kt-tagline-glow {
+  text-shadow:
+    0 0 14px rgba(0, 212, 255, 0.65),
+    0 2px 12px rgba(2, 6, 18, 0.95);
+}
+
 
 @media print {
   .no-print {

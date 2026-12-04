@@ -1,45 +1,34 @@
 'use client';
 
-import React, { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
-import { AnimatePresence, motion } from 'motion/react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import dynamic from 'next/dynamic';
+import gsap from 'gsap';
 import { ArrowRight } from 'lucide-react';
+import { createInitialIntroMotionState, type IntroMotionState } from './intro/introTypes';
 
-const INTRO_STORAGE_KEY = 'kt_cinematic_intro_seen_v2';
-const INTRO_DURATION_MS = 4000;
-const TOTAL_SEC = 4;
+const ChessboardScene3D = dynamic(() => import('./intro/ChessboardScene3D'), {
+  ssr: false,
+});
 
-type IntroStoreState = 'ssr' | 'play' | 'done';
+const INTRO_STORAGE_KEY = 'kt_cinematic_intro_seen_v3';
 
-const listeners = new Set<() => void>();
-let inMemoryDone = false;
-
-function subscribeIntro(callback: () => void) {
-  listeners.add(callback);
-  return () => listeners.delete(callback);
-}
-
-function getIntroSnapshot(): IntroStoreState {
-  if (inMemoryDone) return 'done';
+function shouldPlayIntroOnClient(): boolean {
+  if (typeof window === 'undefined') return false;
   try {
-    if (
-      typeof window !== 'undefined' &&
-      window.sessionStorage.getItem(INTRO_STORAGE_KEY) === '1'
-    ) {
-      inMemoryDone = true;
-      return 'done';
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('replayIntro') === '1' || params.get('intro') === '1') {
+      return true;
+    }
+    if (window.sessionStorage.getItem(INTRO_STORAGE_KEY) === '1') {
+      return false;
     }
   } catch {
-    // Ignore storage access restrictions inside sandboxed iframes
+    // Ignore restricted sessionStorage inside sandboxed iframes
   }
-  return 'play';
+  return true;
 }
 
-function getServerIntroSnapshot(): IntroStoreState {
-  return 'ssr';
-}
-
-function markIntroSeen() {
-  inMemoryDone = true;
+function markIntroSeenInSession() {
   try {
     if (typeof window !== 'undefined') {
       window.sessionStorage.setItem(INTRO_STORAGE_KEY, '1');
@@ -47,53 +36,17 @@ function markIntroSeen() {
   } catch {
     // Ignore storage access restrictions
   }
-  listeners.forEach((fn) => fn());
 }
-
-function getReducedMotionSnapshot(): boolean {
-  if (typeof window === 'undefined') return false;
-  return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-}
-
-const emptySubscribe = () => () => {};
-
-// Precomputed 8x8 chessboard tiles for crisp, high-contrast 3D rendering on all GPUs
-const BOARD_TILES = Array.from({ length: 64 }, (_, idx) => {
-  const row = Math.floor(idx / 8);
-  const col = idx % 8;
-  return { idx, row, col, isLight: (row + col) % 2 === 0 };
-});
 
 /**
- * Sculptural neon-blue Chess King glyph serving as the leading "T" in TUTORIALS.
- * Rises prominently from the bottom-left during Scene 2 (1.00s - 2.00s) with crown spotlight focus.
+ * Sculptural Neon-Blue Chess King "T" Emblem integrated into TUTORIALS.
  */
-function ChessKingT({ reducedMotion }: { reducedMotion: boolean }) {
+function ChessKingLetterT() {
   return (
-    <motion.span
-      className="relative inline-flex items-end justify-center align-baseline select-none"
-      style={{ width: '0.86em', height: '1.12em', marginRight: '0.03em' }}
+    <span
+      className="relative inline-flex items-end justify-center align-baseline select-none shrink-0"
+      style={{ width: '0.84em', height: '1.08em', marginRight: '0.03em' }}
       aria-label="T"
-      initial={
-        reducedMotion
-          ? { opacity: 1, x: 0, y: 0, scale: 1 }
-          : { opacity: 1, x: -34, y: 42, scale: 1.38 }
-      }
-      animate={
-        reducedMotion
-          ? { opacity: 1, x: 0, y: 0, scale: 1 }
-          : {
-              opacity: [1, 1, 1, 1, 1, 1],
-              x: [-34, -26, -10, 0, 0, 0],
-              y: [42, 34, -8, 0, 0, 0],
-              scale: [1.38, 1.44, 1.18, 1, 1, 1],
-            }
-      }
-      transition={{
-        duration: TOTAL_SEC,
-        times: [0, 0.25, 0.38, 0.5, 0.75, 1],
-        ease: [0.22, 1, 0.36, 1],
-      }}
     >
       <svg
         viewBox="0 0 80 104"
@@ -102,18 +55,18 @@ function ChessKingT({ reducedMotion }: { reducedMotion: boolean }) {
         aria-hidden="true"
       >
         <defs>
-          <linearGradient id="ktKingFill" x1="0%" y1="0%" x2="100%" y2="100%">
-            <stop offset="0%" stopColor="#B8F6FF" />
-            <stop offset="42%" stopColor="#00D4FF" />
+          <linearGradient id="ktIntroKingGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stopColor="#D6FBFF" />
+            <stop offset="45%" stopColor="#00D4FF" />
             <stop offset="100%" stopColor="#006FA6" />
           </linearGradient>
-          <linearGradient id="ktKingCore" x1="0%" y1="0%" x2="0%" y2="100%">
-            <stop offset="0%" stopColor="#ECFCFF" stopOpacity="0.96" />
-            <stop offset="50%" stopColor="#00D4FF" stopOpacity="0.72" />
+          <linearGradient id="ktIntroKingBody" x1="0%" y1="0%" x2="0%" y2="100%">
+            <stop offset="0%" stopColor="#EBFCFF" stopOpacity="0.96" />
+            <stop offset="52%" stopColor="#00D4FF" stopOpacity="0.78" />
             <stop offset="100%" stopColor="#041935" stopOpacity="0.95" />
           </linearGradient>
-          <filter id="ktKingGlow" x="-45%" y="-45%" width="190%" height="190%">
-            <feGaussianBlur stdDeviation="2.8" result="blur" />
+          <filter id="ktIntroKingGlow" x="-40%" y="-40%" width="180%" height="180%">
+            <feGaussianBlur stdDeviation="2.6" result="blur" />
             <feMerge>
               <feMergeNode in="blur" />
               <feMergeNode in="SourceGraphic" />
@@ -121,53 +74,31 @@ function ChessKingT({ reducedMotion }: { reducedMotion: boolean }) {
           </filter>
         </defs>
 
-        {/* Crown spotlight aura — intensifies during Scene 2 (1.00s - 2.00s) crown focus */}
-        <motion.circle
-          cx="40"
-          cy="18"
-          r="24"
-          fill="rgba(0, 212, 255, 0.42)"
-          initial={reducedMotion ? { opacity: 0.25 } : { opacity: 0.45, scale: 0.9 }}
-          animate={
-            reducedMotion
-              ? { opacity: 0.25 }
-              : {
-                  opacity: [0.45, 0.95, 1, 0.35, 0.24, 0.24],
-                  scale: [0.9, 1.18, 1.25, 0.95, 0.9, 0.9],
-                }
-          }
-          transition={{
-            duration: TOTAL_SEC,
-            times: [0, 0.26, 0.38, 0.52, 0.75, 1],
-            ease: 'easeOut',
-          }}
-        />
+        <g filter="url(#ktIntroKingGlow)">
+          {/* Royal Cross Finial */}
+          <rect x="36.5" y="2" width="7" height="17" rx="2" fill="url(#ktIntroKingGrad)" />
+          <rect x="28" y="6.5" width="24" height="5.5" rx="2" fill="url(#ktIntroKingGrad)" />
 
-        {/* Royal Cross Finial & Wide Crown Crossbar (forms the top bar of "T") */}
-        <g filter="url(#ktKingGlow)">
-          <rect x="36.5" y="2" width="7" height="17" rx="2" fill="url(#ktKingFill)" />
-          <rect x="28" y="6.5" width="24" height="5.5" rx="2" fill="url(#ktKingFill)" />
-
-          {/* Sculpted Royal Crown Top Bar */}
+          {/* Wide Royal Crown Crossbar forming the top of "T" */}
           <path
             d="M11 22 C11 19 14 17 18 17 L62 17 C66 17 69 19 69 22 L66 30 C65 32.5 62.5 34 60 34 L20 34 C17.5 34 15 32.5 14 30 Z"
-            fill="url(#ktKingFill)"
+            fill="url(#ktIntroKingGrad)"
           />
           <path
             d="M18 22.5 L62 22.5"
-            stroke="#E8FCFF"
+            stroke="#ECFDFF"
             strokeWidth="2.2"
             strokeLinecap="round"
-            opacity="0.9"
+            opacity="0.92"
           />
 
-          {/* Collar ring */}
-          <rect x="26" y="36" width="28" height="5" rx="2.5" fill="url(#ktKingFill)" />
+          {/* Collar Ring */}
+          <rect x="26" y="36" width="28" height="5" rx="2.5" fill="url(#ktIntroKingGrad)" />
 
-          {/* Fluted King Stem (forms vertical stem of "T") */}
+          {/* Fluted Royal Stem */}
           <path
             d="M31 42 L49 42 L53 84 L27 84 Z"
-            fill="url(#ktKingCore)"
+            fill="url(#ktIntroKingBody)"
             stroke="#00D4FF"
             strokeWidth="2.4"
             strokeLinejoin="round"
@@ -177,65 +108,52 @@ function ChessKingT({ reducedMotion }: { reducedMotion: boolean }) {
             y1="45"
             x2="34.5"
             y2="80"
-            stroke="#D6F8FF"
+            stroke="#DCFAFF"
             strokeWidth="2"
             strokeLinecap="round"
-            opacity="0.75"
+            opacity="0.78"
           />
 
           {/* Pedestal Base */}
           <path
             d="M20 86 C20 83.5 22 82 25 82 L55 82 C58 82 60 83.5 60 86 L64 95 C64.5 97 63 99 60.5 99 L19.5 99 C17 99 15.5 97 16 95 Z"
-            fill="url(#ktKingFill)"
+            fill="url(#ktIntroKingGrad)"
           />
         </g>
       </svg>
-    </motion.span>
+    </span>
   );
 }
 
 /**
- * Rotating Black Hole singularity with glowing cyan/emerald accretion ring replacing "O".
+ * Rotating Gravitational Black Hole replacing the letter "O" in TUTORIALS.
  */
-function BlackHoleO({ reducedMotion }: { reducedMotion: boolean }) {
+function BlackHoleLetterO() {
   return (
-    <motion.span
-      className="relative inline-flex items-center justify-center align-baseline select-none"
-      style={{ width: '0.96em', height: '0.96em', margin: '0 0.04em' }}
+    <span
+      data-testid="intro-blackhole-o"
+      className="relative inline-flex items-center justify-center align-baseline select-none shrink-0"
+      style={{ width: '0.94em', height: '0.94em', margin: '0 0.04em' }}
       aria-label="O"
-      initial={reducedMotion ? { scale: 1, opacity: 1 } : { scale: 0.72, opacity: 0.2 }}
-      animate={
-        reducedMotion
-          ? { scale: 1, opacity: 1 }
-          : {
-              scale: [0.72, 0.78, 0.94, 1.06, 1, 1],
-              opacity: [0.2, 0.35, 0.78, 1, 1, 1],
-            }
-      }
-      transition={{
-        duration: TOTAL_SEC,
-        times: [0, 0.25, 0.5, 0.64, 0.75, 1],
-        ease: [0.22, 1, 0.36, 1],
-      }}
     >
       {/* Gravitational lensing outer halo */}
       <span
         aria-hidden="true"
-        className="pointer-events-none absolute -inset-[28%] rounded-full"
+        className="pointer-events-none absolute -inset-[30%] rounded-full"
         style={{
           background:
-            'radial-gradient(circle, rgba(0,212,255,0.52) 28%, rgba(57,255,20,0.2) 55%, transparent 75%)',
+            'radial-gradient(circle, rgba(0,212,255,0.58) 28%, rgba(57,255,20,0.22) 56%, transparent 76%)',
           filter: 'blur(4px)',
         }}
       />
 
-      {/* Rotating glowing accretion ring */}
+      {/* Rotating neon cyan/green accretion ring */}
       <span
         aria-hidden="true"
         className="kt-blackhole-spin pointer-events-none absolute -inset-[10%] rounded-full"
         style={{
           background:
-            'conic-gradient(from 0deg, #A8F6FF 0deg, #00D4FF 75deg, rgba(0,115,255,0.35) 145deg, #39FF14 210deg, #00D4FF 290deg, #A8F6FF 360deg)',
+            'conic-gradient(from 0deg, #B4F8FF 0deg, #00D4FF 75deg, rgba(0,115,255,0.38) 145deg, #39FF14 215deg, #00D4FF 290deg, #B4F8FF 360deg)',
           maskImage:
             'radial-gradient(farthest-side, transparent calc(100% - 22%), #000 calc(100% - 17%), #000 94%, transparent 100%)',
           WebkitMaskImage:
@@ -244,440 +162,571 @@ function BlackHoleO({ reducedMotion }: { reducedMotion: boolean }) {
         }}
       />
 
-      {/* Tilted relativistic equatorial accretion streak */}
+      {/* Tilted relativistic equatorial plasma streak */}
       <span
         aria-hidden="true"
-        className="kt-blackhole-disk pointer-events-none absolute -inset-x-[32%] top-[43%] h-[15%] rounded-full"
+        className="kt-blackhole-disk pointer-events-none absolute -inset-x-[34%] top-[43%] h-[15%] rounded-full"
         style={{
           background:
-            'linear-gradient(90deg, transparent 0%, rgba(0,212,255,0.8) 22%, rgba(235,253,255,0.98) 50%, rgba(0,212,255,0.8) 78%, transparent 100%)',
-          filter: 'blur(1px) drop-shadow(0 0 7px rgba(0, 212, 255, 0.9))',
+            'linear-gradient(90deg, transparent 0%, rgba(0,212,255,0.85) 22%, rgba(238,253,255,0.98) 50%, rgba(0,212,255,0.85) 78%, transparent 100%)',
+          filter: 'blur(0.8px) drop-shadow(0 0 7px rgba(0, 212, 255, 0.95))',
         }}
       />
 
-      {/* Pitch-black Event Horizon core + sharp photon sphere */}
+      {/* Pitch-black Event Horizon singularity + crisp photon ring */}
       <span
         aria-hidden="true"
         className="relative z-10 w-[68%] h-[68%] rounded-full bg-black"
         style={{
           boxShadow:
-            '0 0 0 1.5px rgba(185, 248, 255, 0.95), 0 0 14px rgba(0, 212, 255, 0.95), inset 0 0 10px rgba(0, 0, 0, 1)',
+            '0 0 0 1.5px rgba(190, 248, 255, 0.98), 0 0 14px rgba(0, 212, 255, 0.95), inset 0 0 10px rgba(0, 0, 0, 1)',
         }}
       />
-    </motion.span>
+    </span>
   );
 }
 
 /**
- * Coordinated 4.00-Second Cinematic Brand Opening Animation for KINETIC TUTORIALS.
+ * KINETIC TUTORIALS — 4.0-Second Three.js + React Three Fiber + GSAP Cinematic Intro
  *
- * Strict Sequential 4-Stage Timeline:
- * - 0.00–1.00s (0.00–0.25): Dark cinematic chessboard from low bottom-left angle, KINETIC + Chess King clearly visible.
- * - 1.00–2.00s (0.25–0.50): Chess King rises from bottom-left with crown focus; camera sweeps up into top-down view.
- * - 2.00–3.00s (0.50–0.75): Complete neon green KINETIC + neon blue TUTORIALS (King T + Black Hole O) & tagline reveal.
- * - 3.00–4.00s (0.75–1.00): Glowing blue star-droplet streaks top-left → bottom-right with reflection sweep; logo stays stable.
+ * Single Authoritative GSAP Timeline (0.00s - 4.00s):
+ * - 0.00s – 1.00s: Dark cinematic 3D chessboard, flanking pieces & 3D KINETIC composition appear at low angle.
+ * - 1.00s – 2.00s: Procedural 3D Chess King rises with crown glow; camera sweeps from low angle to top-down;
+ *                  complete neon KINETIC TUTORIALS logo + tagline reveal cleanly by the 2.00s mark.
+ * - 2.00s – 3.00s: Radiant Neon Green KINETIC, Neon Blue TUTORIALS, rotating Black-Hole O & tagline hold in focus.
+ * - 3.00s – 4.00s: Glowing blue star-droplet streaks diagonally across the logo with specular reflection, then clean fade-out.
  */
 export function CinematicIntro() {
-  const storeState = useSyncExternalStore(
-    subscribeIntro,
-    getIntroSnapshot,
-    getServerIntroSnapshot
-  );
-  const reducedMotion = useSyncExternalStore(
-    emptySubscribe,
-    getReducedMotionSnapshot,
-    () => false
-  );
-  const [exiting, setExiting] = useState(false);
+  const [phase, setPhase] = useState<'idle' | 'playing' | 'done'>('idle');
+  const [sceneReady, setSceneReady] = useState(false);
+  const [webglUnavailable, setWebglUnavailable] = useState(false);
 
-  const handleSkip = useCallback(() => {
-    setExiting(true);
-    markIntroSeen();
+  // Shared mutable state driven exclusively by GSAP and read inside R3F useFrame
+  const motionStateRef = useRef<IntroMotionState>(createInitialIntroMotionState());
+  const timelineRef = useRef<gsap.core.Timeline | null>(null);
+
+  // DOM element refs animated strictly by the single GSAP Master Timeline
+  const overlayRef = useRef<HTMLDivElement>(null);
+  const canvasLayerRef = useRef<HTMLDivElement>(null);
+  const logoGroupRef = useRef<HTMLDivElement>(null);
+  const kineticWordRef = useRef<HTMLDivElement>(null);
+  const tutorialsWordRef = useRef<HTMLDivElement>(null);
+  const dividerRef = useRef<HTMLDivElement>(null);
+  const taglineRef = useRef<HTMLParagraphElement>(null);
+  const specularGlintRef = useRef<HTMLDivElement>(null);
+  const dropletRef = useRef<HTMLDivElement>(null);
+
+  // Client-only activation (prevents SSR hydration mismatches)
+  useEffect(() => {
+    const id = window.requestAnimationFrame(() => {
+      if (shouldPlayIntroOnClient()) {
+        setPhase('playing');
+      } else {
+        setPhase('done');
+      }
+    });
+    return () => window.cancelAnimationFrame(id);
   }, []);
 
+  // Safety timeout: start timeline even if dynamic WebGL chunk takes longer than 1.2s
   useEffect(() => {
-    if (storeState !== 'play') return;
+    if (phase !== 'playing' || sceneReady) return;
+    const fallbackTimer = window.setTimeout(() => {
+      setSceneReady(true);
+    }, 1200);
+    return () => window.clearTimeout(fallbackTimer);
+  }, [phase, sceneReady]);
 
-    const holdMs = reducedMotion ? 1100 : INTRO_DURATION_MS;
-    const exitTimer = window.setTimeout(() => {
-      setExiting(true);
-      markIntroSeen();
-    }, holdMs);
+  const handleSceneReady = useCallback(() => {
+    setSceneReady(true);
+  }, []);
+
+  const handleWebGLUnavailable = useCallback(() => {
+    setWebglUnavailable(true);
+    setSceneReady(true);
+  }, []);
+
+  // Lock page scroll while intro is active and always restore on finish/unmount
+  useEffect(() => {
+    if (phase !== 'playing') return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [phase]);
+
+  const finishIntro = useCallback(() => {
+    timelineRef.current?.kill();
+    timelineRef.current = null;
+    markIntroSeenInSession();
+    setPhase('done');
+  }, []);
+
+  const handleSkip = useCallback(() => {
+    timelineRef.current?.kill();
+    timelineRef.current = null;
+    markIntroSeenInSession();
+
+    if (overlayRef.current) {
+      gsap.to(overlayRef.current, {
+        opacity: 0,
+        duration: 0.22,
+        ease: 'power2.out',
+        onComplete: () => setPhase('done'),
+      });
+    } else {
+      setPhase('done');
+    }
+  }, []);
+
+  // Master 4.00-second GSAP Timeline — initialized ONLY once overlay refs AND 3D scene are ready
+  useEffect(() => {
+    if (phase !== 'playing' || !sceneReady) return;
+
+    const overlayEl = overlayRef.current;
+    const canvasEl = canvasLayerRef.current;
+    const kineticEl = kineticWordRef.current;
+    const tutorialsEl = tutorialsWordRef.current;
+    const dividerEl = dividerRef.current;
+    const taglineEl = taglineRef.current;
+    const glintEl = specularGlintRef.current;
+    const dropletEl = dropletRef.current;
+
+    if (
+      !overlayEl ||
+      !canvasEl ||
+      !kineticEl ||
+      !tutorialsEl ||
+      !dividerEl ||
+      !taglineEl ||
+      !glintEl ||
+      !dropletEl
+    ) {
+      return;
+    }
+
+    // Reset 3D motion state cleanly to t = 0
+    Object.assign(motionStateRef.current, createInitialIntroMotionState());
+    const m = motionStateRef.current;
+
+    const prefersReducedMotion =
+      typeof window !== 'undefined' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    const ctx = gsap.context(() => {
+      if (prefersReducedMotion) {
+        // Accessible static top-down showcase with gentle fade
+        m.camX = 0;
+        m.camY = 10.2;
+        m.camZ = 1.15;
+        m.lookX = 0;
+        m.lookY = 0;
+        m.lookZ = 0;
+        m.kingY = 0.2;
+        m.boardKineticOpacity = 0.14;
+
+        gsap.set(canvasEl, { opacity: 1 });
+        gsap.set([kineticEl, tutorialsEl, dividerEl, taglineEl], { opacity: 1, y: 0, scale: 1 });
+        gsap.set([glintEl, dropletEl], { opacity: 0 });
+
+        const reducedTl = gsap.timeline({ onComplete: finishIntro });
+        reducedTl.to(overlayEl, { opacity: 0, duration: 0.35, ease: 'power2.out' }, 1.65);
+        timelineRef.current = reducedTl;
+        return;
+      }
+
+      // Initial CSS states before t = 0 (strictly GPU-safe opacity & 2D transforms — zero 3D perspective/blur traps)
+      gsap.set(overlayEl, { opacity: 1 });
+      gsap.set(canvasEl, { opacity: 0 });
+      gsap.set(kineticEl, { opacity: 0, y: 24, scale: 0.9 });
+      gsap.set(tutorialsEl, { opacity: 0, y: 28, scale: 0.92 });
+      gsap.set(dividerEl, { opacity: 0, scaleX: 0 });
+      gsap.set(taglineEl, { opacity: 0, y: 14 });
+      gsap.set(glintEl, { opacity: 0, xPercent: -90, yPercent: -45 });
+      gsap.set(dropletEl, { opacity: 0, left: '-12%', top: '-10%', scale: 0.85 });
+
+      const tl = gsap.timeline({
+        defaults: { overwrite: 'auto' },
+        onComplete: finishIntro,
+      });
+
+      // =========================================================================
+      // STAGE 1 (0.00s – 1.00s): Dark cinematic 3D chessboard & KINETIC board appear
+      // =========================================================================
+      tl.to(canvasEl, { opacity: 1, duration: 0.38, ease: 'power2.out' }, 0.0);
+      tl.to(
+        m,
+        {
+          camX: -3.85,
+          camY: 2.65,
+          camZ: 5.65,
+          lookX: -0.2,
+          lookY: 0.85,
+          lookZ: 0.15,
+          kingRotY: 0.48,
+          boardNeonIntensity: 1.15,
+          duration: 1.0,
+          ease: 'sine.inOut',
+        },
+        0.0
+      );
+
+      // =========================================================================
+      // STAGE 2 (1.00s – 2.00s): Chess King rises, camera moves low -> top-down,
+      // and complete KINETIC TUTORIALS logo + tagline reveal by 2.00s!
+      // =========================================================================
+      // King majestic rise & crown spotlight surge (1.00s -> 1.72s)
+      tl.to(
+        m,
+        {
+          kingY: 1.38,
+          kingScale: 1.24,
+          kingRotY: 1.35,
+          kingGlow: 1.55,
+          duration: 0.72,
+          ease: 'power3.out',
+        },
+        1.0
+      );
+      // King settles smoothly onto glowing base as camera locks overhead (1.72s -> 2.00s)
+      tl.to(
+        m,
+        {
+          kingY: 0.24,
+          kingScale: 1.02,
+          kingRotY: 1.57,
+          kingGlow: 0.95,
+          duration: 0.28,
+          ease: 'power2.inOut',
+        },
+        1.72
+      );
+
+      // Smooth cinematic camera arc from low bottom-left angle to centered top-down view
+      tl.to(
+        m,
+        {
+          camX: 0.0,
+          camY: 10.35,
+          camZ: 1.15,
+          lookX: 0.0,
+          lookY: 0.0,
+          lookZ: 0.0,
+          duration: 1.0,
+          ease: 'power3.inOut',
+        },
+        1.0
+      );
+
+      // Hand off 3D board-plane KINETIC engraving into crisp centered CSS neon logo
+      tl.to(m, { boardKineticOpacity: 0.12, duration: 0.52, ease: 'power2.out' }, 1.42);
+
+      // Complete Neon Green KINETIC + Neon Blue TUTORIALS + Black-Hole O + Tagline
+      // finish revealing strictly by t = 2.00s!
+      tl.to(
+        kineticEl,
+        { opacity: 1, y: 0, scale: 1, duration: 0.44, ease: 'power3.out' },
+        1.38
+      );
+      tl.to(
+        tutorialsEl,
+        { opacity: 1, y: 0, scale: 1, duration: 0.44, ease: 'power3.out' },
+        1.48
+      );
+      tl.to(
+        dividerEl,
+        { opacity: 0.92, scaleX: 1, duration: 0.36, ease: 'power2.out' },
+        1.6
+      );
+      tl.to(
+        taglineEl,
+        { opacity: 1, y: 0, duration: 0.34, ease: 'power2.out' },
+        1.66
+      );
+
+      // =========================================================================
+      // STAGE 3 (2.00s – 3.00s): Full Neon Green KINETIC, Neon Blue TUTORIALS,
+      // rotating Black-Hole O & tagline radiate cleanly over top-down chessboard
+      // =========================================================================
+      tl.to(
+        m,
+        {
+          camY: 10.0,
+          boardNeonIntensity: 1.5,
+          duration: 0.55,
+          ease: 'sine.inOut',
+        },
+        2.0
+      );
+      tl.to(
+        m,
+        {
+          camY: 10.18,
+          boardNeonIntensity: 1.2,
+          duration: 0.45,
+          ease: 'sine.inOut',
+        },
+        2.55
+      );
+      tl.to(
+        kineticEl,
+        { scale: 1.02, duration: 0.45, ease: 'sine.inOut', yoyo: true, repeat: 1 },
+        2.05
+      );
+      tl.to(
+        tutorialsEl,
+        { scale: 1.018, duration: 0.45, ease: 'sine.inOut', yoyo: true, repeat: 1 },
+        2.1
+      );
+
+      // =========================================================================
+      // STAGE 4 (3.00s – 4.00s): Glowing blue star-droplet streaks diagonally
+      // top-left -> bottom-right across the logo, followed by crisp exit at 4.00s
+      // =========================================================================
+      tl.to(dropletEl, { opacity: 1, scale: 1, duration: 0.1, ease: 'power1.out' }, 3.0);
+      tl.to(
+        dropletEl,
+        {
+          left: '112%',
+          top: '108%',
+          scale: 1.06,
+          duration: 0.74,
+          ease: 'power1.inOut',
+        },
+        3.02
+      );
+      tl.to(dropletEl, { opacity: 0, duration: 0.12, ease: 'power1.in' }, 3.68);
+
+      // Synchronized diagonal specular reflection sweeping across the KINETIC TUTORIALS logo
+      tl.to(
+        glintEl,
+        {
+          opacity: 0.88,
+          xPercent: 0,
+          yPercent: 0,
+          duration: 0.24,
+          ease: 'power2.out',
+        },
+        3.22
+      );
+      tl.to(
+        glintEl,
+        {
+          opacity: 0,
+          xPercent: 90,
+          yPercent: 45,
+          duration: 0.26,
+          ease: 'power2.in',
+        },
+        3.46
+      );
+
+      // Synchronized 3D cyan light streaking diagonally across the 3D chessboard
+      tl.to(
+        m,
+        {
+          dropletLightIntensity: 26,
+          duration: 0.16,
+          ease: 'power2.out',
+        },
+        3.04
+      );
+      tl.to(
+        m,
+        {
+          dropletLightX: 5.5,
+          dropletLightZ: 4.2,
+          duration: 0.72,
+          ease: 'power1.inOut',
+        },
+        3.04
+      );
+      tl.to(
+        m,
+        {
+          dropletLightIntensity: 0,
+          duration: 0.18,
+          ease: 'power2.in',
+        },
+        3.62
+      );
+
+      // Final clean fade-out completing at exact 4.00s
+      tl.to(overlayEl, { opacity: 0, duration: 0.22, ease: 'power2.inOut' }, 3.78);
+
+      timelineRef.current = tl;
+    }, overlayRef);
 
     return () => {
-      window.clearTimeout(exitTimer);
+      timelineRef.current?.kill();
+      timelineRef.current = null;
+      ctx.revert();
     };
-  }, [storeState, reducedMotion]);
+  }, [phase, sceneReady, finishIntro]);
 
-  const showOverlay = storeState === 'play';
+  if (phase !== 'playing') {
+    return null;
+  }
 
   return (
-    <AnimatePresence>
-      {showOverlay && (
-        <motion.div
-          key="kinetic-cinematic-intro-v2"
-          role="region"
-          aria-label="Kinetic Tutorials Opening Presentation"
-          initial={{ opacity: 1 }}
-          animate={{ opacity: exiting ? 0 : 1 }}
-          exit={
-            reducedMotion
-              ? { opacity: 0, transition: { duration: 0.2 } }
-              : {
-                  opacity: 0,
-                  scale: 1.025,
-                  transition: { duration: 0.38, ease: [0.22, 1, 0.36, 1] },
-                }
-          }
-          className="fixed inset-0 z-50 overflow-hidden bg-[#02050E]"
-        >
-          {/* Layer 0: Deep midnight-blue studio backdrop & atmospheric fog */}
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-0"
-            style={{
-              background:
-                'radial-gradient(ellipse 85% 75% at 50% 48%, rgba(10, 26, 62, 0.88) 0%, rgba(4, 10, 26, 0.96) 62%, #010309 100%)',
-            }}
-          />
-          <div
-            aria-hidden="true"
-            className="kt-intro-fog pointer-events-none absolute -bottom-24 -left-24 w-[62vw] h-[52vh] rounded-full blur-3xl opacity-40"
-            style={{
-              background:
-                'radial-gradient(circle, rgba(0, 212, 255, 0.28) 0%, rgba(10, 26, 58, 0.14) 56%, transparent 78%)',
-            }}
-          />
-          <div
-            aria-hidden="true"
-            className="kt-intro-fog pointer-events-none absolute -top-24 -right-20 w-[56vw] h-[48vh] rounded-full blur-3xl opacity-30"
-            style={{
-              background:
-                'radial-gradient(circle, rgba(57, 255, 20, 0.22) 0%, rgba(0, 120, 210, 0.12) 55%, transparent 78%)',
-              animationDelay: '-2s',
-            }}
-          />
+    <div
+      ref={overlayRef}
+      data-testid="cinematic-intro"
+      role="region"
+      aria-label="Kinetic Tutorials Opening Presentation"
+      className="fixed inset-0 z-[9999] w-screen h-[100dvh] overflow-hidden bg-[#020612] select-none"
+    >
+      {/* Layer 0 (z-10): Live Three.js / React Three Fiber 3D Chessboard, Rising King & Camera Rig */}
+      <div
+        ref={canvasLayerRef}
+        data-testid="intro-canvas-layer"
+        className="absolute inset-0 z-10 w-full h-full"
+      >
+        <ChessboardScene3D
+          motionStateRef={motionStateRef}
+          onReady={handleSceneReady}
+          onWebGLUnavailable={handleWebGLUnavailable}
+        />
 
-          {/* Layer 1 (z-10): 3D Perspective Camera Stage — NO filter/opacity on perspective wrapper to prevent GPU 3D clipping */}
+        {/* Procedural fallback backdrop rendered ONLY if browser lacks WebGL */}
+        {webglUnavailable && (
           <div
-            className="relative z-10 w-full h-full flex items-center justify-center"
-            style={{ perspective: '1100px' }}
+            aria-hidden="true"
+            className="absolute inset-0 flex items-center justify-center bg-[#020612]"
           >
-            {/* Synchronized Camera Rig:
-                0.00-1.00s: Low-angle bottom-left view of chessboard
-                1.00-2.00s: Lifts upward into smooth top-down perspective
-                2.00-4.00s: Locked top-down view with subtle cinematic breathing */}
-            <motion.div
-              className="relative w-full h-full flex items-center justify-center will-change-transform"
-              initial={
-                reducedMotion
-                  ? { rotateX: 0, rotateZ: 0, scale: 1, x: '0%', y: '0%' }
-                  : { rotateX: 56, rotateZ: -15, scale: 1.18, x: '-4%', y: '7%' }
-              }
-              animate={
-                reducedMotion
-                  ? { rotateX: 0, rotateZ: 0, scale: 1, x: '0%', y: '0%' }
-                  : {
-                      rotateX: [56, 54, 24, 0, 0, 0],
-                      rotateZ: [-15, -14, -5, 0, 0, 0],
-                      scale: [1.18, 1.2, 1.07, 1, 1, 1.015],
-                      x: ['-4%', '-3%', '-1%', '0%', '0%', '0%'],
-                      y: ['7%', '5%', '1.5%', '0%', '0%', '0%'],
-                    }
-              }
-              transition={{
-                duration: TOTAL_SEC,
-                times: [0, 0.25, 0.39, 0.5, 0.75, 1],
-                ease: [0.22, 1, 0.36, 1],
-              }}
-            >
-              {/* High-Contrast Glossy 8x8 Dark Cinematic Chessboard (clearly visible from 0.00s through 4.00s) */}
-              <div
-                aria-hidden="true"
-                className="pointer-events-none absolute w-[min(92vw,760px)] h-[min(92vw,760px)] max-h-[82vh] max-w-[82vh] rounded-2xl overflow-hidden border border-[#00D4FF]/30 shadow-[0_0_80px_rgba(0,212,255,0.22),0_30px_90px_rgba(0,0,0,0.85)]"
-              >
-                <div className="grid grid-cols-8 grid-rows-8 w-full h-full">
-                  {BOARD_TILES.map((tile) => (
-                    <div
-                      key={tile.idx}
-                      className="border-[0.5px] border-cyan-400/12"
-                      style={{
-                        background: tile.isLight
-                          ? 'linear-gradient(135deg, rgba(28, 52, 98, 0.88) 0%, rgba(14, 28, 58, 0.94) 100%)'
-                          : 'linear-gradient(135deg, rgba(6, 13, 30, 0.96) 0%, rgba(3, 7, 18, 0.99) 100%)',
-                      }}
-                    />
-                  ))}
-                </div>
-
-                {/* Glossy chessboard reflections from neon green KINETIC & neon blue TUTORIALS */}
-                <div
-                  className="absolute inset-0"
-                  style={{
-                    background:
-                      'radial-gradient(ellipse 68% 42% at 50% 42%, rgba(57, 255, 20, 0.22) 0%, transparent 66%), radial-gradient(ellipse 70% 44% at 50% 60%, rgba(0, 212, 255, 0.26) 0%, transparent 68%)',
-                  }}
-                />
-                {/* Soft edge vignette framing the board cleanly into midnight-black space */}
-                <div
-                  className="absolute inset-0"
-                  style={{
-                    boxShadow: 'inset 0 0 65px 18px rgba(2, 5, 14, 0.82)',
-                  }}
-                />
-              </div>
-
-              {/* Subtle Flanking Chess Silhouette Pieces on Board Edges for Cinematic Depth */}
-              <svg
-                aria-hidden="true"
-                viewBox="0 0 60 90"
-                className="pointer-events-none hidden sm:block absolute left-[12%] top-[22%] w-10 h-16 opacity-35"
-              >
-                <path
-                  d="M20 18 L24 18 L24 25 L29 25 L29 18 L33 18 L33 25 L38 25 L38 18 L42 18 L42 32 L38 36 L41 72 L46 80 L16 80 L21 72 L24 36 L20 32 Z"
-                  fill="#0D1E42"
-                  stroke="rgba(57,255,20,0.48)"
-                  strokeWidth="1.4"
-                />
-              </svg>
-              <svg
-                aria-hidden="true"
-                viewBox="0 0 60 90"
-                className="pointer-events-none hidden sm:block absolute right-[12%] bottom-[20%] w-10 h-16 opacity-35"
-              >
-                <path
-                  d="M30 16 C35 16 39 20 39 25 C39 29 36 32 34 34 L41 72 L46 80 L14 80 L19 72 L26 34 C24 32 21 29 21 25 C21 20 25 16 30 16 Z"
-                  fill="#0D1E42"
-                  stroke="rgba(0,212,255,0.52)"
-                  strokeWidth="1.4"
-                />
-              </svg>
-
-              {/* Centerpiece KINETIC TUTORIALS Composition (positioned cleanly above chessboard tiles) */}
-              <motion.div
-                className="relative z-20 flex flex-col items-center justify-center px-5 text-center"
-                initial={reducedMotion ? { filter: 'blur(0px)' } : { filter: 'blur(0.4px)' }}
-                animate={
-                  reducedMotion
-                    ? { filter: 'blur(0px)' }
-                    : {
-                        // Subtle motion blur ONLY during camera movement (1.00s - 1.80s), crystal sharp before & after
-                        filter: [
-                          'blur(0.4px)',
-                          'blur(0.4px)',
-                          'blur(1.8px)',
-                          'blur(0px)',
-                          'blur(0px)',
-                          'blur(0px)',
-                        ],
-                      }
-                }
-                transition={{
-                  duration: TOTAL_SEC,
-                  times: [0, 0.25, 0.38, 0.5, 0.75, 1],
-                  ease: 'easeInOut',
-                }}
-              >
-                <div className="relative overflow-visible">
-                  {/* KINETIC — Integrated on Chessboard at 0.00s, intensifies to brilliant Neon Green in Scene 3 (2.00-3.00s) */}
-                  <motion.div
-                    className="font-display font-extrabold tracking-[0.14em] leading-none select-none text-[clamp(2.5rem,9.2vw,6.4rem)] text-[#39FF14]"
-                    style={{
-                      textShadow:
-                        '0 0 12px rgba(57, 255, 20, 0.95), 0 0 32px rgba(57, 255, 20, 0.65), 0 0 68px rgba(57, 255, 20, 0.35)',
-                    }}
-                    initial={reducedMotion ? { opacity: 1, scale: 1 } : { opacity: 0.78, scale: 0.96 }}
-                    animate={
-                      reducedMotion
-                        ? { opacity: 1, scale: 1 }
-                        : {
-                            opacity: [0.78, 0.85, 0.92, 1, 1, 1],
-                            scale: [0.96, 0.97, 0.99, 1.02, 1, 1],
-                          }
-                    }
-                    transition={{
-                      duration: TOTAL_SEC,
-                      times: [0, 0.25, 0.5, 0.63, 0.75, 1],
-                      ease: [0.22, 1, 0.36, 1],
-                    }}
-                  >
-                    KINETIC
-                  </motion.div>
-
-                  {/* TUTORIALS — Chess King "T" visible from 0.00s; full Neon Blue TUTORIALS + Black Hole "O" illuminates in Scene 3 (2.00-3.00s) */}
+            <div className="w-[min(86vw,680px)] h-[min(86vw,680px)] grid grid-cols-8 grid-rows-8 rounded-2xl overflow-hidden border border-[#00D4FF]/40 shadow-[0_0_70px_rgba(0,212,255,0.28)]">
+              {Array.from({ length: 64 }, (_, i) => {
+                const isLight = (Math.floor(i / 8) + (i % 8)) % 2 === 0;
+                return (
                   <div
-                    className="mt-2 sm:mt-3 flex items-center justify-center font-display font-extrabold tracking-[0.13em] leading-none select-none text-[clamp(1.7rem,6.1vw,4.35rem)] text-[#00D4FF]"
-                    style={{
-                      textShadow:
-                        '0 0 12px rgba(0, 212, 255, 0.95), 0 0 30px rgba(0, 212, 255, 0.65), 0 0 64px rgba(0, 212, 255, 0.35)',
-                    }}
-                  >
-                    <ChessKingT reducedMotion={reducedMotion} />
-                    <motion.span
-                      initial={reducedMotion ? { opacity: 1 } : { opacity: 0.16 }}
-                      animate={
-                        reducedMotion
-                          ? { opacity: 1 }
-                          : { opacity: [0.16, 0.22, 0.45, 1, 1, 1] }
-                      }
-                      transition={{
-                        duration: TOTAL_SEC,
-                        times: [0, 0.25, 0.5, 0.64, 0.75, 1],
-                        ease: [0.22, 1, 0.36, 1],
-                      }}
-                    >
-                      UT
-                    </motion.span>
-                    <BlackHoleO reducedMotion={reducedMotion} />
-                    <motion.span
-                      initial={reducedMotion ? { opacity: 1 } : { opacity: 0.16 }}
-                      animate={
-                        reducedMotion
-                          ? { opacity: 1 }
-                          : { opacity: [0.16, 0.22, 0.45, 1, 1, 1] }
-                      }
-                      transition={{
-                        duration: TOTAL_SEC,
-                        times: [0, 0.25, 0.5, 0.64, 0.75, 1],
-                        ease: [0.22, 1, 0.36, 1],
-                      }}
-                    >
-                      RIALS
-                    </motion.span>
-                  </div>
-
-                  {/* Luminous reflection horizon line beneath logo — expands in Scene 3 (2.00-3.00s) */}
-                  <motion.div
-                    aria-hidden="true"
-                    className="pointer-events-none mx-auto mt-3.5 h-[2px] w-[80%] rounded-full origin-center"
-                    style={{
-                      background:
-                        'linear-gradient(90deg, transparent 0%, rgba(57, 255, 20, 0.85) 28%, rgba(0, 212, 255, 0.95) 72%, transparent 100%)',
-                      boxShadow: '0 0 18px rgba(0, 212, 255, 0.65)',
-                    }}
-                    initial={reducedMotion ? { scaleX: 1, opacity: 0.85 } : { scaleX: 0.25, opacity: 0.2 }}
-                    animate={
-                      reducedMotion
-                        ? { scaleX: 1, opacity: 0.85 }
-                        : {
-                            scaleX: [0.25, 0.35, 0.6, 1, 1, 1],
-                            opacity: [0.2, 0.3, 0.55, 0.9, 0.85, 0.85],
-                          }
+                    key={i}
+                    className={
+                      isLight
+                        ? 'bg-[#17305E] border-[0.5px] border-cyan-400/15'
+                        : 'bg-[#060D1E] border-[0.5px] border-cyan-400/10'
                     }
-                    transition={{
-                      duration: TOTAL_SEC,
-                      times: [0, 0.25, 0.5, 0.66, 0.75, 1],
-                      ease: [0.22, 1, 0.36, 1],
-                    }}
                   />
+                );
+              })}
+            </div>
+          </div>
+        )}
 
-                  {/* Specular light glint sweeping across the logo ONLY during Scene 4 (3.20s - 3.65s) as the star-droplet passes */}
-                  {!reducedMotion && (
-                    <motion.div
-                      aria-hidden="true"
-                      className="pointer-events-none absolute -inset-x-10 -inset-y-6 rounded-2xl mix-blend-screen"
-                      style={{
-                        background:
-                          'linear-gradient(90deg, transparent 0%, rgba(0, 212, 255, 0.1) 30%, rgba(220, 252, 255, 0.55) 50%, rgba(57, 255, 20, 0.16) 70%, transparent 100%)',
-                        filter: 'blur(10px)',
-                      }}
-                      initial={{ opacity: 0, x: '-75%', y: '-35%', rotate: -26 }}
-                      animate={{
-                        opacity: [0, 0, 0.78, 0, 0],
-                        x: ['-75%', '-70%', '0%', '72%', '75%'],
-                        y: ['-35%', '-32%', '0%', '35%', '38%'],
-                      }}
-                      transition={{
-                        duration: TOTAL_SEC,
-                        times: [0, 0.79, 0.86, 0.94, 1],
-                        ease: 'easeInOut',
-                      }}
-                    />
-                  )}
-                </div>
+        {/* Subtle radial edge vignette so the neon logo pops crisply over the 3D chessboard */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0"
+          style={{
+            background:
+              'radial-gradient(ellipse 72% 62% at 50% 50%, rgba(2, 6, 18, 0.28) 0%, rgba(2, 6, 18, 0.62) 78%, rgba(2, 5, 14, 0.88) 100%)',
+          }}
+        />
+      </div>
 
-                {/* Tagline — "Learn Today. Lead Tomorrow." fades in smoothly during Scene 3 (2.15s - 2.85s) */}
-                <motion.p
-                  className="mt-5 sm:mt-6 font-sans text-xs sm:text-base md:text-lg font-medium tracking-[0.26em] uppercase text-slate-100"
-                  style={{
-                    textShadow: '0 0 18px rgba(0, 212, 255, 0.55)',
-                  }}
-                  initial={reducedMotion ? { opacity: 1, y: 0 } : { opacity: 0, y: 14 }}
-                  animate={
-                    reducedMotion
-                      ? { opacity: 1, y: 0 }
-                      : {
-                          opacity: [0, 0, 0, 1, 1, 1],
-                          y: [14, 14, 12, 0, 0, 0],
-                        }
-                  }
-                  transition={{
-                    duration: TOTAL_SEC,
-                    times: [0, 0.25, 0.54, 0.72, 0.75, 1],
-                    ease: [0.22, 1, 0.36, 1],
-                  }}
-                >
-                  Learn Today. Lead Tomorrow.
-                </motion.p>
-              </motion.div>
-            </motion.div>
+      {/* Layer 1 (z-20): Pure CSS Neon KINETIC TUTORIALS Logo, Black-Hole O & Tagline */}
+      <div className="pointer-events-none relative z-20 w-full h-full flex items-center justify-center px-4 sm:px-6">
+        <div
+          ref={logoGroupRef}
+          className="relative flex flex-col items-center justify-center text-center max-w-full"
+        >
+          <div className="relative overflow-visible">
+            {/* Neon Green KINETIC */}
+            <div
+              ref={kineticWordRef}
+              data-testid="intro-logo-kinetic"
+              className="opacity-0 kt-neon-green-text font-display font-extrabold tracking-[0.14em] leading-none text-[clamp(2.4rem,9vw,6.25rem)]"
+            >
+              KINETIC
+            </div>
+
+            {/* Neon Blue TUTORIALS with Chess King "T" and Black-Hole "O" */}
+            <div
+              ref={tutorialsWordRef}
+              data-testid="intro-logo-tutorials"
+              className="opacity-0 kt-neon-blue-text mt-2 sm:mt-3 flex items-center justify-center font-display font-extrabold tracking-[0.12em] leading-none text-[clamp(1.6rem,5.8vw,4.15rem)]"
+            >
+              <ChessKingLetterT />
+              <span>UT</span>
+              <BlackHoleLetterO />
+              <span>RIALS</span>
+            </div>
+
+            {/* Luminous neon divider line */}
+            <div
+              ref={dividerRef}
+              aria-hidden="true"
+              className="opacity-0 mx-auto mt-3.5 sm:mt-4 h-[2px] w-[82%] rounded-full origin-center"
+              style={{
+                background:
+                  'linear-gradient(90deg, transparent 0%, rgba(57, 255, 20, 0.9) 28%, rgba(0, 212, 255, 0.96) 72%, transparent 100%)',
+                boxShadow: '0 0 18px rgba(0, 212, 255, 0.72)',
+              }}
+            />
+
+            {/* Stage 4 Specular Reflection Sweep across logo */}
+            <div
+              ref={specularGlintRef}
+              aria-hidden="true"
+              className="opacity-0 pointer-events-none absolute -inset-x-8 -inset-y-5 rounded-2xl mix-blend-screen"
+              style={{
+                background:
+                  'linear-gradient(120deg, transparent 15%, rgba(0, 212, 255, 0.18) 38%, rgba(232, 253, 255, 0.72) 50%, rgba(57, 255, 20, 0.2) 62%, transparent 85%)',
+                filter: 'blur(8px)',
+              }}
+            />
           </div>
 
-          {/* Layer 2 (z-30): Scene 4 ONLY (3.00s - 3.92s) — Glowing Blue Star-Droplet Diagonal Streak (Top-Left -> Bottom-Right) */}
-          {!reducedMotion && (
-            <motion.div
-              aria-hidden="true"
-              className="pointer-events-none absolute top-0 left-0 z-30 will-change-transform"
-              initial={{ opacity: 0, x: '-22vw', y: '-16vh', scale: 0.85 }}
-              animate={{
-                opacity: [0, 0, 1, 1, 0, 0],
-                x: ['-22vw', '-18vw', '-4vw', '104vw', '118vw', '118vw'],
-                y: ['-16vh', '-12vh', '-2vh', '96vh', '108vh', '108vh'],
-                scale: [0.85, 0.9, 1, 1.06, 0.9, 0.9],
-              }}
-              transition={{
-                duration: TOTAL_SEC,
-                times: [0, 0.745, 0.77, 0.94, 0.98, 1],
-                ease: [0.25, 0.46, 0.45, 0.94],
-              }}
-            >
-              <div className="relative flex items-center" style={{ transform: 'rotate(33deg)' }}>
-                {/* Subtle blue motion-blur plasma trail */}
-                <div
-                  className="w-[150px] sm:w-[230px] h-[4px] rounded-full"
-                  style={{
-                    background:
-                      'linear-gradient(90deg, transparent 0%, rgba(0, 140, 255, 0.28) 34%, rgba(0, 212, 255, 0.88) 82%, rgba(235, 252, 255, 1) 100%)',
-                    filter: 'blur(1.5px)',
-                  }}
-                />
-                {/* Tiny luminous blue star-droplet core */}
-                <div
-                  className="-ml-2 w-3.5 h-3.5 sm:w-4 sm:h-4 rounded-full bg-[#F2FDFF]"
-                  style={{
-                    borderRadius: '65% 45% 45% 65% / 50% 50% 50% 50%',
-                    boxShadow:
-                      '0 0 10px 3px rgba(175, 245, 255, 0.95), 0 0 26px 8px rgba(0, 212, 255, 0.82), 0 0 54px 14px rgba(0, 115, 255, 0.48)',
-                  }}
-                />
-              </div>
-            </motion.div>
-          )}
-
-          {/* Layer 3 (z-40): Minimal Skip Intro Button — visible & functional from 0.00s to 4.00s on mobile & desktop */}
-          <motion.button
-            type="button"
-            onClick={handleSkip}
-            whileHover={reducedMotion ? undefined : { scale: 1.04 }}
-            whileTap={reducedMotion ? undefined : { scale: 0.96 }}
-            transition={{ type: 'spring', stiffness: 380, damping: 26 }}
-            className="fixed bottom-5 right-5 sm:bottom-7 sm:right-7 z-40 inline-flex items-center gap-2 min-h-[44px] px-4 py-2.5 rounded-lg bg-[#071024]/78 backdrop-blur-md border border-slate-700/80 text-xs sm:text-sm font-medium text-slate-200 hover:text-white hover:border-[#00D4FF]/75 hover:bg-[#0B1836]/90 hover:shadow-[0_0_22px_rgba(0,212,255,0.34)] transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00D4FF] whitespace-nowrap"
+          {/* Tagline */}
+          <p
+            ref={taglineRef}
+            data-testid="intro-tagline"
+            className="opacity-0 kt-tagline-glow mt-4 sm:mt-5 font-sans text-xs sm:text-base md:text-lg font-semibold tracking-[0.25em] uppercase text-slate-100"
           >
-            <span>Skip Intro</span>
-            <ArrowRight className="w-3.5 h-3.5 text-[#00D4FF]" />
-          </motion.button>
-        </motion.div>
-      )}
-    </AnimatePresence>
+            Learn Today. Lead Tomorrow.
+          </p>
+        </div>
+      </div>
+
+      {/* Layer 2 (z-30): Stage 4 Glowing Blue Star-Droplet Diagonal Streak (3.00s - 3.80s) */}
+      <div
+        ref={dropletRef}
+        data-testid="intro-star-droplet"
+        aria-hidden="true"
+        className="opacity-0 pointer-events-none absolute z-30 -translate-x-1/2 -translate-y-1/2 will-change-transform"
+      >
+        <div className="relative flex items-center" style={{ transform: 'rotate(33deg)' }}>
+          {/* Luminous tapered plasma tail */}
+          <div
+            className="w-[140px] sm:w-[220px] h-[4px] rounded-full"
+            style={{
+              background:
+                'linear-gradient(90deg, transparent 0%, rgba(0, 140, 255, 0.3) 34%, rgba(0, 212, 255, 0.92) 82%, rgba(238, 253, 255, 1) 100%)',
+              filter: 'blur(1.2px)',
+            }}
+          />
+          {/* Tiny glowing blue star-droplet core */}
+          <div
+            className="-ml-2 w-3.5 h-3.5 sm:w-4 sm:h-4 rounded-full bg-[#F2FDFF]"
+            style={{
+              borderRadius: '65% 45% 45% 65% / 50% 50% 50% 50%',
+              boxShadow:
+                '0 0 10px 3px rgba(185, 248, 255, 0.98), 0 0 26px 8px rgba(0, 212, 255, 0.85), 0 0 54px 14px rgba(0, 115, 255, 0.5)',
+            }}
+          />
+        </div>
+      </div>
+
+      {/* Layer 3 (z-50): Minimal Skip Intro Button — solid dark surface (no backdrop-blur over WebGL) */}
+      <button
+        type="button"
+        data-testid="intro-skip-btn"
+        onClick={handleSkip}
+        className="fixed bottom-5 right-5 sm:bottom-7 sm:right-7 z-50 inline-flex items-center gap-2 min-h-[44px] px-4 py-2.5 rounded-lg bg-[#071024]/92 border border-[#00D4FF]/45 text-xs sm:text-sm font-semibold text-slate-100 hover:text-white hover:border-[#00D4FF] hover:bg-[#0D1E42] hover:shadow-[0_0_22px_rgba(0,212,255,0.4)] active:scale-95 transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00D4FF] whitespace-nowrap cursor-pointer"
+      >
+        <span>Skip Intro</span>
+        <ArrowRight className="w-3.5 h-3.5 text-[#00D4FF]" />
+      </button>
+    </div>
   );
 }

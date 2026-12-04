@@ -113,13 +113,30 @@ export async function POST(req: NextRequest) {
       ipAddress: ip,
     });
 
-    // Deliver via configured external SMS provider if credentials are present
-    const smsApiKey = process.env.SMS_PROVIDER_API_KEY?.trim();
-    const smsUrl = process.env.SMS_PROVIDER_URL?.trim();
+    // Deliver via configured external SMS provider only if valid HTTPS endpoint and API key are configured
+    const smsApiKey = (process.env.SMS_PROVIDER_API_KEY || '').replace(/^"|"$/g, '').trim();
+    const smsUrlRaw = (process.env.SMS_PROVIDER_URL || '').replace(/^"|"$/g, '').trim();
 
-    if (smsApiKey && smsUrl) {
+    let validSmsUrl: URL | null = null;
+    if (smsUrlRaw) {
       try {
-        const smsRes = await fetch(smsUrl, {
+        const parsedUrl = new URL(smsUrlRaw);
+        if (parsedUrl.protocol === 'https:' && parsedUrl.hostname.includes('.')) {
+          validSmsUrl = parsedUrl;
+        }
+      } catch {
+        validSmsUrl = null;
+      }
+    }
+
+    const hasConfiguredSmsGateway =
+      Boolean(validSmsUrl) &&
+      smsApiKey.length >= 8 &&
+      !/^(MY_|YOUR_|PLACEHOLDER|REPLACE|TEST_)/i.test(smsApiKey);
+
+    if (hasConfiguredSmsGateway && validSmsUrl) {
+      try {
+        const smsRes = await fetch(validSmsUrl.toString(), {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
