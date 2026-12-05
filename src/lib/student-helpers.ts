@@ -8,8 +8,9 @@ import {
   examinations,
   studentNotifications,
   students,
+  studyMaterials,
 } from '@/src/db/schema.ts';
-import type { AuthUser } from './auth-server.ts';
+import { normalizeMaterialCategory, type AuthUser } from './auth-server.ts';
 
 export function normalizePhone(raw: string): string {
   const digits = raw.replace(/\D/g, '');
@@ -185,7 +186,7 @@ export function validateHomeworkAttachment(
 
 export interface StudentNotificationInput {
   dedupeKey: string;
-  type: 'announcement' | 'test' | 'homework' | 'deadline' | 'photo';
+  type: 'announcement' | 'test' | 'homework' | 'deadline' | 'photo' | 'material';
   title: string;
   titleHi?: string | null;
   description: string;
@@ -237,7 +238,7 @@ export async function notifyBatchStudents(
       .from(enrolments)
       .where(and(eq(enrolments.batchId, batchId), eq(enrolments.status, 'Active')));
     const studentIds = [...new Set(batchEnrols.map((e) => e.studentId))];
-    if (studentIds.length === 0) return;
+    if (studentIds.length === 0) return 0;
 
     await db
       .insert(studentNotifications)
@@ -256,8 +257,10 @@ export async function notifyBatchStudents(
       .onConflictDoNothing({
         target: [studentNotifications.studentId, studentNotifications.dedupeKey],
       });
+    return studentIds.length;
   } catch (error) {
     console.error('Failed to notify batch students:', error);
+    return 0;
   }
 }
 
@@ -291,7 +294,73 @@ export async function notifyAllActiveStudents(input: StudentNotificationInput) {
   }
 }
 
-export async function syncStudentNotifications(studentId: number, batchIds: number[]) {
+export async function notifyMaterialAudience(
+  scope: {
+    batchId?: number | null;
+    courseId?: number | null;
+    classLevel?: string | null;
+  },
+  input: StudentNotificationInput
+): Promise<number> {
+  try {
+    let targetStudentIds: number[] = [];
+
+    if (scope.batchId) {
+      const batchEnrols = await db
+        .select({ studentId: enrolments.studentId })
+        .from(enrolments)
+        .where(and(eq(enrolments.batchId, scope.batchId), eq(enrolments.status, 'Active')));
+      targetStudentIds = [...new Set(batchEnrols.map((e) => e.studentId))];
+    } else if (scope.courseId) {
+      const courseEnrols = await db
+        .select({ studentId: enrolments.studentId })
+        .from(enrolments)
+        .where(and(eq(enrolments.courseId, scope.courseId), eq(enrolments.status, 'Active')));
+      targetStudentIds = [...new Set(courseEnrols.map((e) => e.studentId))];
+    } else if (scope.classLevel && scope.classLevel.trim().length > 0) {
+      const targetClass = scope.classLevel.trim().toLowerCase();
+      const activeStudents = await db
+        .select({ id: students.id, currentClass: students.currentClass })
+        .from(students)
+        .where(eq(students.status, 'Active'));
+      targetStudentIds = activeStudents
+        .filter((s) => s.currentClass.trim().toLowerCase() === targetClass)
+        .map((s) => s.id);
+    }
+
+    if (targetStudentIds.length === 0) return 0;
+
+    await db
+      .insert(studentNotifications)
+      .values(
+        targetStudentIds.map((studentId) => ({
+          studentId,
+          dedupeKey: input.dedupeKey,
+          type: input.type,
+          title: input.title,
+          titleHi: input.titleHi ?? null,
+          description: input.description,
+          descriptionHi: input.descriptionHi ?? null,
+          targetSection: input.targetSection,
+        }))
+      )
+      .onConflictDoNothing({
+        target: [studentNotifications.studentId, studentNotifications.dedupeKey],
+      });
+
+    return targetStudentIds.length;
+  } catch (error) {
+    console.error('Failed to notify study material audience:', error);
+    return 0;
+  }
+}
+
+export async function syncStudentNotifications(
+  studentId: number,
+  batchIds: number[],
+  courseIds: number[] = [],
+  studentClass?: string
+) {
   const now = new Date();
   const todayStr = now.toISOString().slice(0, 10);
   const thirtyDaysAgo = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
@@ -412,6 +481,52 @@ export async function syncStudentNotifications(studentId: number, batchIds: numb
           });
         }
       }
+    }
+
+    // 4. Recent Study Materials scoped strictly to this student's batch/course/class
+    const recentMaterials = await db
+      .select({
+        id: studyMaterials.id,
+        title: studyMaterials.title,
+        subject: studyMaterials.subject,
+        materialType: studyMaterials.materialType,
+        batchId: studyMaterials.batchId,
+        courseId: studyMaterials.courseId,
+        classLevel: studyMaterials.classLevel,
+      })
+      .from(studyMaterials)
+      .where(gte(studyMaterials.createdAt, thirtyDaysAgo))
+      .orderBy(desc(studyMaterials.createdAt))
+      .limit(20);
+
+    const normalizedClass = (studentClass ?? '').trim().toLowerCase();
+    for (const m of recentMaterials) {
+      const matchesBatch = Boolean(m.batchId && batchIds.includes(m.batchId));
+      const matchesCourse = Boolean(!m.batchId && m.courseId && courseIds.includes(m.courseId));
+      const matchesClass = Boolean(
+        !m.batchId &&
+          !m.courseId &&
+          normalizedClass &&
+          m.classLevel.trim().toLowerCase() === normalizedClass
+      );
+      if (!matchesBatch && !matchesCourse && !matchesClass) continue;
+      const cat = normalizeMaterialCategory(m.materialType);
+      const hiCat =
+        cat === 'Worksheets'
+          ? 'नई वर्कशीट'
+          : cat === 'Institute PDFs'
+            ? 'नया संस्थान PDF'
+            : 'नए शिक्षक नोट्स';
+      pendingInserts.push({
+        studentId,
+        dedupeKey: `material:${m.id}`,
+        type: 'material',
+        title: `New ${cat}: ${m.title}`,
+        titleHi: `${hiCat}: ${m.title}`,
+        description: `${m.subject} (${m.classLevel}) — Available in Study Material Library`,
+        descriptionHi: `${m.subject} (${m.classLevel}) — अध्ययन सामग्री लाइब्रेरी में उपलब्ध`,
+        targetSection: 'materials',
+      });
     }
 
     if (pendingInserts.length > 0) {

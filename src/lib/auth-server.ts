@@ -21,6 +21,34 @@ export const ALL_ADMIN_PERMISSIONS = [
 
 export type AdminPermission = (typeof ALL_ADMIN_PERMISSIONS)[number];
 
+export const MATERIAL_CATEGORIES = [
+  'Teacher Notes',
+  'Institute PDFs',
+  'Worksheets',
+] as const;
+
+export type MaterialCategory = (typeof MATERIAL_CATEGORIES)[number];
+
+export function normalizeMaterialCategory(raw?: string | null): MaterialCategory {
+  const val = (raw ?? '').trim().toLowerCase();
+  if (val === 'teacher notes' || val === 'pdf notes' || val === 'notes') {
+    return 'Teacher Notes';
+  }
+  if (val === 'worksheets' || val === 'worksheet' || val === 'practice worksheet') {
+    return 'Worksheets';
+  }
+  if (
+    val === 'institute pdfs' ||
+    val === 'institute pdf' ||
+    val === 'question paper' ||
+    val === 'reference' ||
+    val === 'revision'
+  ) {
+    return 'Institute PDFs';
+  }
+  return 'Teacher Notes';
+}
+
 export interface AuthUser {
   id: number;
   uid: string;
@@ -29,6 +57,7 @@ export interface AuthUser {
   role: UserRole;
   permissions: string[];
   preferredLanguage: 'en' | 'hi';
+  isMainContentTeacher: boolean;
 }
 
 const OWNER_EMAILS = ['anju00754@gmail.com'];
@@ -175,6 +204,7 @@ export async function authenticateRequest(req: NextRequest): Promise<AuthUser | 
         role: u.role as UserRole,
         permissions: u.permissions ?? [],
         preferredLanguage: u.preferredLanguage === 'hi' ? 'hi' : 'en',
+        isMainContentTeacher: u.role === 'teacher' && Boolean(u.isMainContentTeacher),
       };
     } catch (error) {
       console.error('Session lookup failed:', error);
@@ -196,6 +226,7 @@ export async function authenticateRequest(req: NextRequest): Promise<AuthUser | 
       role: dbUser.role as UserRole,
       permissions: dbUser.permissions ?? [],
       preferredLanguage: dbUser.preferredLanguage === 'hi' ? 'hi' : 'en',
+      isMainContentTeacher: dbUser.role === 'teacher' && Boolean(dbUser.isMainContentTeacher),
     };
   } catch (error) {
     console.error('Firebase token verification failed:', error);
@@ -212,6 +243,16 @@ export function hasAdminPermission(user: AuthUser, permission: AdminPermission):
   if (user.role === 'admin') {
     return user.permissions.includes(permission);
   }
+  return false;
+}
+
+/**
+ * Centralized CMS RBAC: ONLY the designated Main Content Teacher and Admin / Super Admin
+ * are permitted to upload, publish, edit, replace, or delete educational content.
+ */
+export function canManageEducationalContent(user: AuthUser): boolean {
+  if (user.role === 'super_admin' || user.role === 'admin') return true;
+  if (user.role === 'teacher' && user.isMainContentTeacher) return true;
   return false;
 }
 
@@ -284,6 +325,75 @@ export function validateUploadedFile(
   }
   const sanitizedName = fileName.replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 120);
   return { ok: true, sanitizedName, sizeBytes };
+}
+
+/**
+ * Strict validator for Centralized Content Management uploads (PDF, JPG/JPEG, PNG)
+ * enforcing MIME allow-list, size ceiling, and binary magic-byte header verification.
+ */
+export function validateEducationalFile(
+  fileName: string,
+  mime: string,
+  base64Data: string,
+  maxBytes = 4 * 1024 * 1024
+):
+  | { ok: true; sanitizedName: string; mime: string; dataUri: string; sizeBytes: number }
+  | { ok: false; error: string } {
+  const normalizedMime = mime === 'image/jpg' ? 'image/jpeg' : mime.trim().toLowerCase();
+  const allowedMimes = ['application/pdf', 'image/jpeg', 'image/png'];
+  if (!allowedMimes.includes(normalizedMime)) {
+    return {
+      ok: false,
+      error: 'Unsupported file format. Only PDF, JPG, JPEG, and PNG files are allowed.',
+    };
+  }
+
+  const cleanBase64 = base64Data.includes(',') ? base64Data.split(',')[1] : base64Data;
+  if (!cleanBase64 || cleanBase64.trim().length < 4) {
+    return { ok: false, error: 'Uploaded file payload is empty.' };
+  }
+
+  const buffer = Buffer.from(cleanBase64, 'base64');
+  if (buffer.length === 0) {
+    return { ok: false, error: 'Uploaded file could not be decoded.' };
+  }
+  if (buffer.length > maxBytes) {
+    return {
+      ok: false,
+      error: `File "${fileName}" exceeds the ${Math.round(maxBytes / (1024 * 1024))} MB maximum limit.`,
+    };
+  }
+
+  // Binary magic-byte header check to block spoofed extensions/MIME types
+  if (normalizedMime === 'application/pdf') {
+    if (buffer.length < 4 || buffer.subarray(0, 4).toString('ascii') !== '%PDF') {
+      return { ok: false, error: `File "${fileName}" is not a valid PDF document.` };
+    }
+  } else if (normalizedMime === 'image/jpeg') {
+    if (buffer.length < 3 || buffer[0] !== 0xff || buffer[1] !== 0xd8 || buffer[2] !== 0xff) {
+      return { ok: false, error: `File "${fileName}" is not a valid JPG/JPEG image.` };
+    }
+  } else if (normalizedMime === 'image/png') {
+    if (
+      buffer.length < 4 ||
+      buffer[0] !== 0x89 ||
+      buffer[1] !== 0x50 ||
+      buffer[2] !== 0x4e ||
+      buffer[3] !== 0x47
+    ) {
+      return { ok: false, error: `File "${fileName}" is not a valid PNG image.` };
+    }
+  }
+
+  const sanitizedName =
+    fileName.replace(/[^a-zA-Z0-9._-]/g, '_').replace(/^\.+/, '').slice(0, 120) || 'material-file';
+  return {
+    ok: true,
+    sanitizedName,
+    mime: normalizedMime,
+    dataUri: `data:${normalizedMime};base64,${cleanBase64}`,
+    sizeBytes: buffer.length,
+  };
 }
 
 export function generateApplicationCredentials() {

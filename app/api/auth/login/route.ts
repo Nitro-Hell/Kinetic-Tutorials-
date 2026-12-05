@@ -61,6 +61,8 @@ export async function POST(req: NextRequest) {
 
     const preferredLanguage = user.preferredLanguage === 'hi' ? 'hi' : 'en';
 
+    const isMainContentTeacher = user.role === 'teacher' && Boolean(user.isMainContentTeacher);
+
     await recordAuditLog(
       {
         id: user.id,
@@ -70,6 +72,7 @@ export async function POST(req: NextRequest) {
         role: user.role as 'super_admin' | 'admin' | 'teacher' | 'student' | 'parent',
         permissions: user.permissions ?? [],
         preferredLanguage,
+        isMainContentTeacher,
       },
       'EMAIL_LOGIN',
       'user',
@@ -86,6 +89,7 @@ export async function POST(req: NextRequest) {
         role: user.role,
         permissions: user.permissions ?? [],
         preferredLanguage,
+        isMainContentTeacher,
       },
     });
   } catch (error) {

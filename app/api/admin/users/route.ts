@@ -25,6 +25,7 @@ const createUserSchema = z.object({
   classesTaught: z.array(z.string()).optional(),
   bio: z.string().optional(),
   isPublicVerified: z.boolean().optional(),
+  isMainContentTeacher: z.boolean().optional(),
   currentClass: z.string().optional(),
   guardianName: z.string().optional(),
   linkedStudentId: z.number().int().positive().optional(),
@@ -35,6 +36,7 @@ const updateUserSchema = z.object({
   role: z.enum(['super_admin', 'admin', 'teacher', 'student', 'parent']).optional(),
   permissions: z.array(z.string()).optional(),
   isActive: z.boolean().optional(),
+  isMainContentTeacher: z.boolean().optional(),
   newPassword: z.string().min(8).max(128).optional(),
 });
 
@@ -54,6 +56,7 @@ export async function GET(req: NextRequest) {
         fullName: users.fullName,
         role: users.role,
         permissions: users.permissions,
+        isMainContentTeacher: users.isMainContentTeacher,
         isActive: users.isActive,
         createdAt: users.createdAt,
       })
@@ -94,6 +97,15 @@ export async function POST(req: NextRequest) {
           ? (parsed.data.permissions ?? ['admissions', 'students', 'fees', 'attendance'])
           : [];
 
+    const assignMainContent =
+      parsed.data.role === 'teacher' && Boolean(parsed.data.isMainContentTeacher);
+    if (assignMainContent) {
+      await db
+        .update(users)
+        .set({ isMainContentTeacher: false, updatedAt: new Date() })
+        .where(eq(users.isMainContentTeacher, true));
+    }
+
     const [created] = await db
       .insert(users)
       .values({
@@ -104,6 +116,7 @@ export async function POST(req: NextRequest) {
         passwordHash: hashPassword(parsed.data.password),
         role: parsed.data.role,
         permissions,
+        isMainContentTeacher: assignMainContent,
         isActive: true,
       })
       .returning();
@@ -187,11 +200,34 @@ export async function PATCH(req: NextRequest) {
       return NextResponse.json({ error: 'Invalid update payload.' }, { status: 400 });
     }
 
+    const existingRows = await db
+      .select()
+      .from(users)
+      .where(eq(users.id, parsed.data.id))
+      .limit(1);
+    if (existingRows.length === 0) {
+      return NextResponse.json({ error: 'User not found.' }, { status: 404 });
+    }
+    const existingUser = existingRows[0];
+    const nextRole = parsed.data.role ?? existingUser.role;
+
     const updateSet: Record<string, unknown> = { updatedAt: new Date() };
     if (parsed.data.role) updateSet.role = parsed.data.role;
     if (parsed.data.permissions) updateSet.permissions = parsed.data.permissions;
     if (parsed.data.isActive !== undefined) updateSet.isActive = parsed.data.isActive;
     if (parsed.data.newPassword) updateSet.passwordHash = hashPassword(parsed.data.newPassword);
+
+    if (nextRole !== 'teacher') {
+      updateSet.isMainContentTeacher = false;
+    } else if (parsed.data.isMainContentTeacher === true) {
+      await db
+        .update(users)
+        .set({ isMainContentTeacher: false, updatedAt: new Date() })
+        .where(eq(users.isMainContentTeacher, true));
+      updateSet.isMainContentTeacher = true;
+    } else if (parsed.data.isMainContentTeacher === false) {
+      updateSet.isMainContentTeacher = false;
+    }
 
     const [updated] = await db
       .update(users)
@@ -203,6 +239,7 @@ export async function PATCH(req: NextRequest) {
         fullName: users.fullName,
         role: users.role,
         permissions: users.permissions,
+        isMainContentTeacher: users.isMainContentTeacher,
         isActive: users.isActive,
       });
 
@@ -213,6 +250,7 @@ export async function PATCH(req: NextRequest) {
     await recordAuditLog(authUser, 'USER_UPDATED', 'user', updated.id, {
       role: updated.role,
       permissions: updated.permissions,
+      isMainContentTeacher: updated.isMainContentTeacher,
       isActive: updated.isActive,
     });
 

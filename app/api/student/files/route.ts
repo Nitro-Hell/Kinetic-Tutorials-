@@ -1,10 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { and, eq } from 'drizzle-orm';
+import { and, asc, eq } from 'drizzle-orm';
 import { db } from '@/src/db/index.ts';
 import {
   announcements,
   assignments,
   assignmentSubmissions,
+  contentFiles,
   enrolments,
   studyMaterials,
 } from '@/src/db/schema.ts';
@@ -53,7 +54,73 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
     }
 
-    // 1. Study Material
+    const canStudentAccessMaterial = (m: typeof studyMaterials.$inferSelect): boolean => {
+      if (isStaff) return true;
+      if (!student) return false;
+      const matchesBatch = Boolean(m.batchId && batchIds.includes(m.batchId));
+      const matchesCourse = Boolean(!m.batchId && m.courseId && courseIds.includes(m.courseId));
+      const matchesClass = Boolean(
+        !m.batchId &&
+          !m.courseId &&
+          m.classLevel.trim().toLowerCase() === student.currentClass.trim().toLowerCase()
+      );
+      return matchesBatch || matchesCourse || matchesClass;
+    };
+
+    // 0. Normalized Multi-File Attachment (content_files table)
+    if (type === 'content_file') {
+      const fileRows = await db
+        .select()
+        .from(contentFiles)
+        .where(eq(contentFiles.id, id))
+        .limit(1);
+      if (fileRows.length === 0) {
+        return NextResponse.json({ error: 'Attachment file not found.' }, { status: 404 });
+      }
+      const file = fileRows[0];
+
+      if (file.entityType === 'material') {
+        const matRows = await db
+          .select()
+          .from(studyMaterials)
+          .where(eq(studyMaterials.id, file.entityId))
+          .limit(1);
+        if (matRows.length === 0) {
+          return NextResponse.json({ error: 'Parent study material not found.' }, { status: 404 });
+        }
+        if (!canStudentAccessMaterial(matRows[0])) {
+          return NextResponse.json(
+            { error: 'You are not authorized to access this study material file.' },
+            { status: 403 }
+          );
+        }
+      } else if (file.entityType === 'assignment') {
+        const hwRows = await db
+          .select()
+          .from(assignments)
+          .where(eq(assignments.id, file.entityId))
+          .limit(1);
+        if (hwRows.length === 0) {
+          return NextResponse.json({ error: 'Parent homework not found.' }, { status: 404 });
+        }
+        if (!isStaff && !batchIds.includes(hwRows[0].batchId)) {
+          return NextResponse.json(
+            { error: 'You are not enrolled in the batch for this homework attachment.' },
+            { status: 403 }
+          );
+        }
+      } else {
+        return NextResponse.json({ error: 'Unsupported file association.' }, { status: 400 });
+      }
+
+      return NextResponse.json({
+        fileName: file.fileName,
+        fileMime: file.fileMime,
+        dataUri: normalizeDataUri(file.fileContentBase64, file.fileMime),
+      });
+    }
+
+    // 1. Study Material (Legacy single-file or fallback to primary content_file)
     if (type === 'material') {
       const rows = await db
         .select()
@@ -64,32 +131,39 @@ export async function GET(req: NextRequest) {
         return NextResponse.json({ error: 'Study material not found.' }, { status: 404 });
       }
       const m = rows[0];
-      if (!isStaff && student) {
-        const matchesBatch = Boolean(m.batchId && batchIds.includes(m.batchId));
-        const matchesCourse = Boolean(!m.batchId && m.courseId && courseIds.includes(m.courseId));
-        const matchesClass = Boolean(
-          !m.batchId &&
-            !m.courseId &&
-            m.classLevel.trim().toLowerCase() === student.currentClass.trim().toLowerCase()
+      if (!canStudentAccessMaterial(m)) {
+        return NextResponse.json(
+          { error: 'You are not authorized to access this study material.' },
+          { status: 403 }
         );
-        if (!matchesBatch && !matchesCourse && !matchesClass) {
-          return NextResponse.json(
-            { error: 'You are not authorized to access this study material.' },
-            { status: 403 }
-          );
-        }
       }
-      if (!m.fileContentBase64) {
+
+      if (m.fileContentBase64) {
+        return NextResponse.json({
+          fileName: m.fileName,
+          fileMime: m.fileMime,
+          dataUri: normalizeDataUri(m.fileContentBase64, m.fileMime),
+        });
+      }
+
+      const attached = await db
+        .select()
+        .from(contentFiles)
+        .where(and(eq(contentFiles.entityType, 'material'), eq(contentFiles.entityId, m.id)))
+        .orderBy(asc(contentFiles.id))
+        .limit(1);
+
+      if (attached.length === 0) {
         return NextResponse.json({ error: 'No file attached to this study material.' }, { status: 404 });
       }
       return NextResponse.json({
-        fileName: m.fileName,
-        fileMime: m.fileMime,
-        dataUri: normalizeDataUri(m.fileContentBase64, m.fileMime),
+        fileName: attached[0].fileName,
+        fileMime: attached[0].fileMime,
+        dataUri: normalizeDataUri(attached[0].fileContentBase64, attached[0].fileMime),
       });
     }
 
-    // 2. Assignment Attachment
+    // 2. Assignment Attachment (Legacy or primary content_file)
     if (type === 'assignment') {
       const rows = await db.select().from(assignments).where(eq(assignments.id, id)).limit(1);
       if (rows.length === 0) {
@@ -102,16 +176,32 @@ export async function GET(req: NextRequest) {
           { status: 403 }
         );
       }
-      if (!hw.attachmentData || !hw.attachmentName) {
+
+      if (hw.attachmentData && hw.attachmentName) {
+        const inferredMime = hw.attachmentData.startsWith('data:')
+          ? hw.attachmentData.slice(5, hw.attachmentData.indexOf(';')) || 'application/pdf'
+          : 'application/pdf';
+        return NextResponse.json({
+          fileName: hw.attachmentName,
+          fileMime: inferredMime,
+          dataUri: normalizeDataUri(hw.attachmentData, inferredMime),
+        });
+      }
+
+      const attached = await db
+        .select()
+        .from(contentFiles)
+        .where(and(eq(contentFiles.entityType, 'assignment'), eq(contentFiles.entityId, hw.id)))
+        .orderBy(asc(contentFiles.id))
+        .limit(1);
+
+      if (attached.length === 0) {
         return NextResponse.json({ error: 'No attachment found for this assignment.' }, { status: 404 });
       }
-      const inferredMime = hw.attachmentData.startsWith('data:')
-        ? hw.attachmentData.slice(5, hw.attachmentData.indexOf(';')) || 'application/pdf'
-        : 'application/pdf';
       return NextResponse.json({
-        fileName: hw.attachmentName,
-        fileMime: inferredMime,
-        dataUri: normalizeDataUri(hw.attachmentData, inferredMime),
+        fileName: attached[0].fileName,
+        fileMime: attached[0].fileMime,
+        dataUri: normalizeDataUri(attached[0].fileContentBase64, attached[0].fileMime),
       });
     }
 

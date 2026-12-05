@@ -15,6 +15,7 @@ import {
   Award,
 } from 'lucide-react';
 import { useAuth, useLang } from '../Providers';
+import { FormattedTeacherNotes } from '../FormattedTeacherNotes';
 import { FileResourceType, HomeworkItem, formatFileSize } from './types';
 
 interface Props {
@@ -236,6 +237,11 @@ export function StudentHomeworkSection({ homework, onReload, onOpenFile }: Props
                     <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
                       <span className="font-semibold text-[#00D4FF]">{hw.subject}</span>
                       <span className="text-slate-500">·</span>
+                      <span className="text-slate-300">
+                        {hw.classLevel ? `${hw.classLevel} · ` : ''}
+                        {hw.batchName}
+                      </span>
+                      <span className="text-slate-500">·</span>
                       <span className="text-slate-400 inline-flex items-center gap-1">
                         <User className="w-3.5 h-3.5 text-slate-500" />
                         {hw.teacherName}
@@ -244,6 +250,11 @@ export function StudentHomeworkSection({ homework, onReload, onOpenFile }: Props
                       <span className="text-slate-400">{hw.assignmentType}</span>
                     </div>
                     <h2 className="font-display text-lg font-bold text-white">{hw.title}</h2>
+                    {hw.assignedDate && (
+                      <div className="text-[11px] font-mono text-slate-500">
+                        Assigned: {hw.assignedDate}
+                      </div>
+                    )}
                   </div>
 
                   <div className="flex flex-col items-end gap-1 shrink-0">
@@ -288,33 +299,70 @@ export function StudentHomeworkSection({ homework, onReload, onOpenFile }: Props
                   </p>
                 </div>
 
-                {/* Teacher Attached PDF/Document */}
-                {hw.hasAttachment && hw.attachmentName && (
-                  <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-[#060B18] border border-[#00D4FF]/25 px-4 py-3 text-xs">
-                    <div className="flex items-center gap-2 text-slate-200 min-w-0">
-                      <Paperclip className="w-4 h-4 text-[#00D4FF] shrink-0" />
-                      <span className="truncate font-medium">{hw.attachmentName}</span>
-                    </div>
-                    <div className="flex items-center gap-2 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => onOpenFile('assignment', hw.id, 'preview')}
-                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-slate-700 text-slate-200 hover:border-[#00D4FF] hover:text-[#00D4FF]"
-                      >
-                        <Eye className="w-3.5 h-3.5" />
-                        {t('sdPreviewFile')}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => onOpenFile('assignment', hw.id, 'download')}
-                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#00D4FF]/15 border border-[#00D4FF]/40 text-[#00D4FF] font-semibold hover:bg-[#00D4FF] hover:text-[#050914]"
-                      >
-                        <Download className="w-3.5 h-3.5" />
-                        {t('sdDownloadFile')}
-                      </button>
-                    </div>
-                  </div>
+                {/* Additional Teacher Remarks */}
+                {hw.teacherRemarks && (
+                  <FormattedTeacherNotes
+                    content={hw.teacherRemarks}
+                    label="Additional Teacher Remarks"
+                  />
                 )}
+
+                {/* Teacher Attached PDFs/Images (Single or Multi-File) */}
+                {(() => {
+                  const files =
+                    hw.attachments && hw.attachments.length > 0
+                      ? hw.attachments
+                      : hw.hasAttachment && hw.attachmentName
+                        ? [
+                            {
+                              id: hw.id,
+                              fileName: hw.attachmentName,
+                              fileMime: 'application/pdf',
+                              fileSizeBytes: 0,
+                              source: 'assignment' as const,
+                            },
+                          ]
+                        : [];
+                  if (files.length === 0) return null;
+                  return (
+                    <div className="space-y-2">
+                      {files.map((file) => (
+                        <div
+                          key={`${file.source}-${file.id}`}
+                          className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-[#060B18] border border-[#00D4FF]/25 px-4 py-3 text-xs"
+                        >
+                          <div className="flex items-center gap-2 text-slate-200 min-w-0">
+                            <Paperclip className="w-4 h-4 text-[#00D4FF] shrink-0" />
+                            <span className="truncate font-medium">{file.fileName}</span>
+                            {file.fileSizeBytes > 0 && (
+                              <span className="font-mono text-[11px] text-slate-500 shrink-0">
+                                ({formatFileSize(file.fileSizeBytes)})
+                              </span>
+                            )}
+                          </div>
+                          <div className="flex items-center gap-2 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => onOpenFile(file.source, file.id, 'preview')}
+                              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-slate-700 text-slate-200 hover:border-[#00D4FF] hover:text-[#00D4FF]"
+                            >
+                              <Eye className="w-3.5 h-3.5" />
+                              {t('sdPreviewFile')}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => onOpenFile(file.source, file.id, 'download')}
+                              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#00D4FF]/15 border border-[#00D4FF]/40 text-[#00D4FF] font-semibold hover:bg-[#00D4FF] hover:text-[#050914]"
+                            >
+                              <Download className="w-3.5 h-3.5" />
+                              {t('sdDownloadFile')}
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  );
+                })()}
 
                 {/* Existing Student Submission & Teacher Feedback */}
                 {hw.submission && (

@@ -3,6 +3,7 @@
 import React, { useState } from 'react';
 import { CheckCircle2, Plus } from 'lucide-react';
 import { SessionUser } from '../Providers';
+import { MainContentTeacherCard } from './MainContentTeacherCard';
 
 interface StudentRow {
   id: number;
@@ -222,6 +223,8 @@ export function StudentsBatchesPanel({
             {msg}
           </div>
         )}
+
+        {canEdit && <MainContentTeacherCard apiFetch={apiFetch} onChanged={onReload} />}
 
         {canEdit && (
           <form

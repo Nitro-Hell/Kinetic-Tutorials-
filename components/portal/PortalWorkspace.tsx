@@ -63,7 +63,7 @@ type TabId =
   | 'audit';
 
 export function PortalWorkspace() {
-  const { user, signOut, apiFetch } = useAuth();
+  const { user, signOut, apiFetch, refreshProfile } = useAuth();
   const { lang, setLang, t } = useLang();
   const [activeTab, setActiveTab] = useState<TabId>('overview');
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -83,6 +83,11 @@ export function PortalWorkspace() {
   const [materials, setMaterials] = useState<never[]>([]);
   const [assignments, setAssignments] = useState<never[]>([]);
   const [submissions, setSubmissions] = useState<never[]>([]);
+  const [mainContentTeacher, setMainContentTeacher] = useState<{
+    id: number;
+    fullName: string;
+    email: string;
+  } | null>(null);
   const [questions, setQuestions] = useState<never[]>([]);
   const [examinations, setExaminations] = useState<never[]>([]);
   const [results, setResults] = useState<never[]>([]);
@@ -150,6 +155,7 @@ export function PortalWorkspace() {
         setMaterials(acadData.materials ?? []);
         setAssignments(acadData.assignments ?? []);
         setSubmissions(acadData.submissions ?? []);
+        setMainContentTeacher(acadData.mainContentTeacher ?? null);
       }
       if (examData) {
         setQuestions(examData.questions ?? []);
@@ -175,8 +181,8 @@ export function PortalWorkspace() {
 
   const loadAll = useCallback(async () => {
     setLoading(true);
-    await fetchWorkspaceData();
-  }, [fetchWorkspaceData]);
+    await Promise.all([fetchWorkspaceData(), refreshProfile()]);
+  }, [fetchWorkspaceData, refreshProfile]);
 
   useEffect(() => {
     void fetchWorkspaceData();
@@ -234,7 +240,9 @@ export function PortalWorkspace() {
       : isAdmin
         ? t('roleAdmin')
         : isTeacher
-          ? t('roleTeacher')
+          ? user.isMainContentTeacher
+            ? 'Main Content Teacher'
+            : `${t('roleTeacher')} (Read-Only Content)`
           : isParent
             ? t('roleParent')
             : t('roleStudent');
@@ -612,6 +620,8 @@ export function PortalWorkspace() {
               mode="materials"
               user={user}
               batches={batches}
+              courses={courses}
+              mainContentTeacher={mainContentTeacher}
               materials={materials}
               assignments={assignments}
               submissions={submissions}
@@ -625,6 +635,8 @@ export function PortalWorkspace() {
               mode="homework"
               user={user}
               batches={batches}
+              courses={courses}
+              mainContentTeacher={mainContentTeacher}
               materials={materials}
               assignments={assignments}
               submissions={submissions}

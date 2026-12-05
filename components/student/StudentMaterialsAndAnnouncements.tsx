@@ -12,6 +12,7 @@ import {
   FileText,
 } from 'lucide-react';
 import { useLang } from '../Providers';
+import { FormattedTeacherNotes } from '../FormattedTeacherNotes';
 import {
   AnnouncementItem,
   FileResourceType,
@@ -166,9 +167,22 @@ export function StudentMaterialsSection({
   onOpenFile: (type: FileResourceType, id: number, mode: 'preview' | 'download') => void;
 }) {
   const { t } = useLang();
+  const [categoryFilter, setCategoryFilter] = useState<
+    'ALL' | 'Teacher Notes' | 'Institute PDFs' | 'Worksheets'
+  >('ALL');
   const [subjectFilter, setSubjectFilter] = useState('ALL');
   const [chapterFilter, setChapterFilter] = useState('ALL');
   const [query, setQuery] = useState('');
+
+  const categoryCounts = useMemo(
+    () => ({
+      ALL: materials.length,
+      'Teacher Notes': materials.filter((m) => m.materialType === 'Teacher Notes').length,
+      'Institute PDFs': materials.filter((m) => m.materialType === 'Institute PDFs').length,
+      Worksheets: materials.filter((m) => m.materialType === 'Worksheets').length,
+    }),
+    [materials]
+  );
 
   const subjects = useMemo(
     () => Array.from(new Set(materials.map((m) => m.subject))).sort(),
@@ -184,24 +198,57 @@ export function StudentMaterialsSection({
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     return materials.filter((m) => {
+      if (categoryFilter !== 'ALL' && m.materialType !== categoryFilter) return false;
       if (subjectFilter !== 'ALL' && m.subject !== subjectFilter) return false;
       if (chapterFilter !== 'ALL' && m.chapter !== chapterFilter) return false;
       if (
         q &&
         !m.title.toLowerCase().includes(q) &&
         !m.subject.toLowerCase().includes(q) &&
-        !m.chapter.toLowerCase().includes(q)
+        !m.chapter.toLowerCase().includes(q) &&
+        !(m.description ?? '').toLowerCase().includes(q) &&
+        !(m.teacherMessage ?? '').toLowerCase().includes(q)
       ) {
         return false;
       }
       return true;
     });
-  }, [materials, subjectFilter, chapterFilter, query]);
+  }, [materials, categoryFilter, subjectFilter, chapterFilter, query]);
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="font-display text-2xl font-bold text-white">{t('sdMaterialsTitle')}</h1>
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <h1 className="font-display text-2xl font-bold text-white">{t('sdMaterialsTitle')}</h1>
+          <p className="text-xs text-slate-400 mt-1">
+            Teacher Notes, Institute PDFs, and Worksheets assigned to your class and batch.
+          </p>
+        </div>
+
+        {/* 3 Core Study Material Categories */}
+        <div className="flex items-center gap-1.5 flex-wrap">
+          {(
+            [
+              { id: 'ALL', label: `${t('sdFilterAll')} (${categoryCounts.ALL})` },
+              { id: 'Teacher Notes', label: `Teacher Notes (${categoryCounts['Teacher Notes']})` },
+              { id: 'Institute PDFs', label: `Institute PDFs (${categoryCounts['Institute PDFs']})` },
+              { id: 'Worksheets', label: `Worksheets (${categoryCounts.Worksheets})` },
+            ] as const
+          ).map((cat) => (
+            <button
+              key={cat.id}
+              type="button"
+              onClick={() => setCategoryFilter(cat.id)}
+              className={`px-3.5 py-2 rounded-lg text-xs font-semibold transition-colors min-h-[38px] ${
+                categoryFilter === cat.id
+                  ? 'bg-[#00D4FF] text-[#050914]'
+                  : 'bg-[#0B1224] border border-slate-800 text-slate-300 hover:border-[#00D4FF]'
+              }`}
+            >
+              {cat.label}
+            </button>
+          ))}
+        </div>
       </div>
 
       {materials.length > 0 && (
@@ -212,7 +259,7 @@ export function StudentMaterialsSection({
               type="text"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search title, subject, or chapter..."
+              placeholder="Search title, subject, chapter, or note..."
               className="w-full rounded-xl bg-[#060B18] border border-slate-800 pl-10 pr-3.5 py-2.5 text-xs text-white focus:outline-none focus:border-[#00D4FF] min-h-[42px]"
             />
           </div>
@@ -252,57 +299,123 @@ export function StudentMaterialsSection({
           <p className="text-sm text-slate-300">{t('sdMaterialsEmpty')}</p>
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {filtered.map((m, idx) => (
-            <motion.article
-              key={m.id}
-              initial={{ opacity: 0, y: 10 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.25, delay: idx * 0.03 }}
-              className="rounded-2xl bg-[#0B1224]/85 border border-slate-800 hover:border-[#00D4FF]/50 p-5 flex flex-col justify-between gap-4 transition-colors"
-            >
-              <div className="space-y-2">
-                <div className="flex items-center justify-between gap-2 text-xs">
-                  <span className="font-semibold text-[#39FF14]">
-                    {m.subject} · {m.materialType}
-                  </span>
-                  <span className="font-mono text-[11px] text-slate-500">
-                    {formatFileSize(m.fileSizeBytes)}
-                  </span>
-                </div>
-                <h2 className="font-display text-base font-bold text-white">{m.title}</h2>
-                <p className="text-xs text-slate-400">
-                  {m.chapter} · {m.classLevel}
-                </p>
-                {m.description && (
-                  <p className="text-xs text-slate-300 line-clamp-2">{m.description}</p>
-                )}
-                <div className="flex items-center gap-1.5 text-[11px] text-slate-500 font-mono">
-                  <FileText className="w-3.5 h-3.5 text-[#00D4FF] shrink-0" />
-                  <span className="truncate">{m.fileName}</span>
-                </div>
-              </div>
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+          {filtered.map((m, idx) => {
+            const files =
+              m.attachments && m.attachments.length > 0
+                ? m.attachments
+                : [
+                    {
+                      id: m.id,
+                      fileName: m.fileName,
+                      fileMime: m.fileMime,
+                      fileSizeBytes: m.fileSizeBytes,
+                      source: 'material' as const,
+                    },
+                  ];
 
-              <div className="grid grid-cols-2 gap-2.5 pt-3 border-t border-slate-800/80">
-                <button
-                  type="button"
-                  onClick={() => onOpenFile('material', m.id, 'preview')}
-                  className="inline-flex items-center justify-center gap-1.5 py-2.5 rounded-xl bg-[#060B18] border border-slate-800 text-xs font-semibold text-slate-200 hover:border-[#00D4FF] hover:text-[#00D4FF] transition-colors min-h-[42px]"
-                >
-                  <Eye className="w-3.5 h-3.5" />
-                  {t('sdPreviewFile')}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onOpenFile('material', m.id, 'download')}
-                  className="inline-flex items-center justify-center gap-1.5 py-2.5 rounded-xl bg-[#00D4FF] text-[#050914] text-xs font-bold hover:bg-[#3CE1FF] transition-colors min-h-[42px]"
-                >
-                  <Download className="w-3.5 h-3.5" />
-                  {t('sdDownloadFile')}
-                </button>
-              </div>
-            </motion.article>
-          ))}
+            const uploadDate = new Date(m.createdAt).toLocaleDateString('en-IN', {
+              day: '2-digit',
+              month: 'short',
+              year: 'numeric',
+            });
+
+            return (
+              <motion.article
+                key={m.id}
+                initial={{ opacity: 0, y: 10 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.25, delay: idx * 0.03 }}
+                className="rounded-2xl bg-[#0B1224]/85 border border-slate-800 hover:border-[#00D4FF]/50 p-5 flex flex-col justify-between gap-4 transition-colors"
+              >
+                <div className="space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span
+                        className={`font-bold uppercase tracking-wider text-[11px] ${
+                          m.materialType === 'Worksheets'
+                            ? 'text-amber-400'
+                            : m.materialType === 'Institute PDFs'
+                              ? 'text-[#00D4FF]'
+                              : 'text-[#39FF14]'
+                        }`}
+                      >
+                        {m.materialType}
+                      </span>
+                      <span className="text-slate-600">·</span>
+                      <span className="font-semibold text-white">{m.subject}</span>
+                    </div>
+                    <span className="font-mono text-[11px] text-slate-400 tabular-nums">
+                      {uploadDate}
+                    </span>
+                  </div>
+
+                  <div>
+                    <h2 className="font-display text-base sm:text-lg font-bold text-white">
+                      {m.title}
+                    </h2>
+                    <p className="text-xs text-slate-400 mt-0.5">
+                      {m.classLevel}
+                      {m.batchName ? ` · ${m.batchName}` : ''}
+                      {m.chapter && m.chapter !== 'General' ? ` · ${m.chapter}` : ''}
+                    </p>
+                  </div>
+
+                  {m.description && (
+                    <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
+                      {m.description}
+                    </p>
+                  )}
+
+                  {/* Attached Files List (Single or Multiple PDFs / Images) */}
+                  <div className="space-y-2 pt-1">
+                    {files.map((file) => (
+                      <div
+                        key={`${file.source}-${file.id}`}
+                        className="rounded-xl bg-[#060B18] border border-slate-800 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2.5 text-xs"
+                      >
+                        <div className="flex items-center gap-2 min-w-0 flex-1">
+                          <FileText className="w-4 h-4 text-[#00D4FF] shrink-0" />
+                          <span className="truncate font-mono text-slate-200">{file.fileName}</span>
+                          {file.fileSizeBytes > 0 && (
+                            <span className="font-mono text-[11px] text-slate-500 shrink-0">
+                              ({formatFileSize(file.fileSizeBytes)})
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => onOpenFile(file.source, file.id, 'preview')}
+                            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#0B1224] border border-slate-700 text-xs font-semibold text-slate-200 hover:border-[#00D4FF] hover:text-[#00D4FF] transition-colors min-h-[36px]"
+                          >
+                            <Eye className="w-3.5 h-3.5" />
+                            {t('sdPreviewFile')}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onOpenFile(file.source, file.id, 'download')}
+                            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#00D4FF] text-[#050914] text-xs font-bold hover:bg-[#3CE1FF] transition-colors min-h-[36px]"
+                          >
+                            <Download className="w-3.5 h-3.5" />
+                            {t('sdDownloadFile')}
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+
+                  {/* Teacher's Additional Written Message directly below the uploaded material */}
+                  {m.teacherMessage && (
+                    <FormattedTeacherNotes
+                      content={m.teacherMessage}
+                      label="Teacher's Message / Instructions"
+                    />
+                  )}
+                </div>
+              </motion.article>
+            );
+          })}
         </div>
       )}
     </div>

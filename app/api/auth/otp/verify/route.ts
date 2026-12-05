@@ -202,6 +202,7 @@ export async function POST(req: NextRequest) {
         role: 'student',
         permissions: [],
         preferredLanguage: account.preferredLanguage === 'hi' ? 'hi' : 'en',
+        isMainContentTeacher: false,
       },
       'STUDENT_OTP_LOGIN',
       'student',
@@ -219,6 +220,7 @@ export async function POST(req: NextRequest) {
         role: 'student' as const,
         permissions: [],
         preferredLanguage: account.preferredLanguage === 'hi' ? 'hi' : 'en',
+        isMainContentTeacher: false,
       },
     });
   } catch (error) {

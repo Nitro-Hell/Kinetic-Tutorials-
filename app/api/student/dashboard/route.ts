@@ -7,6 +7,7 @@ import {
   assignmentSubmissions,
   attendance,
   batches,
+  contentFiles,
   courses,
   enrolments,
   examinations,
@@ -18,7 +19,7 @@ import {
   timetables,
   users,
 } from '@/src/db/schema.ts';
-import { authenticateRequest } from '@/src/lib/auth-server.ts';
+import { authenticateRequest, normalizeMaterialCategory } from '@/src/lib/auth-server.ts';
 import { getAuthenticatedStudent, syncStudentNotifications } from '@/src/lib/student-helpers.ts';
 
 const DAY_ORDER: Record<string, number> = {
@@ -84,7 +85,7 @@ export async function GET(req: NextRequest) {
     const courseById = new Map(enrolledCourses.map((c) => [c.id, c]));
 
     // Sync deduplicated notifications before reading them
-    await syncStudentNotifications(student.id, batchIds);
+    await syncStudentNotifications(student.id, batchIds, courseIds, student.currentClass);
 
     // 2. Parallel load all student-scoped academic datasets
     const annCondition =
@@ -108,6 +109,7 @@ export async function GET(req: NextRequest) {
       annRows,
       allMaterialsMeta,
       notifRows,
+      allContentFilesMeta,
     ] = await Promise.all([
       db
         .select()
@@ -175,6 +177,7 @@ export async function GET(req: NextRequest) {
           id: studyMaterials.id,
           title: studyMaterials.title,
           description: studyMaterials.description,
+          teacherMessage: studyMaterials.teacherMessage,
           courseId: studyMaterials.courseId,
           batchId: studyMaterials.batchId,
           classLevel: studyMaterials.classLevel,
@@ -185,7 +188,10 @@ export async function GET(req: NextRequest) {
           fileName: studyMaterials.fileName,
           fileMime: studyMaterials.fileMime,
           fileSizeBytes: studyMaterials.fileSizeBytes,
+          hasLegacyContent: studyMaterials.fileContentBase64,
+          uploadedByUserId: studyMaterials.uploadedByUserId,
           createdAt: studyMaterials.createdAt,
+          updatedAt: studyMaterials.updatedAt,
         })
         .from(studyMaterials)
         .orderBy(desc(studyMaterials.createdAt)),
@@ -195,6 +201,17 @@ export async function GET(req: NextRequest) {
         .where(eq(studentNotifications.studentId, student.id))
         .orderBy(desc(studentNotifications.createdAt))
         .limit(40),
+      db
+        .select({
+          id: contentFiles.id,
+          entityType: contentFiles.entityType,
+          entityId: contentFiles.entityId,
+          fileName: contentFiles.fileName,
+          fileMime: contentFiles.fileMime,
+          fileSizeBytes: contentFiles.fileSizeBytes,
+        })
+        .from(contentFiles)
+        .orderBy(asc(contentFiles.id)),
     ]);
 
     // 3. Attendance aggregation (Holiday excluded from conducted denominator)
@@ -400,6 +417,30 @@ export async function GET(req: NextRequest) {
         return a.startTime.localeCompare(b.startTime);
       });
 
+    // Group multi-file attachments by entity
+    const filesByEntity = new Map<
+      string,
+      Array<{
+        id: number;
+        fileName: string;
+        fileMime: string;
+        fileSizeBytes: number;
+        source: 'content_file' | 'material' | 'assignment';
+      }>
+    >();
+    for (const f of allContentFilesMeta) {
+      const key = `${f.entityType}:${f.entityId}`;
+      const arr = filesByEntity.get(key) ?? [];
+      arr.push({
+        id: f.id,
+        fileName: f.fileName,
+        fileMime: f.fileMime,
+        fileSizeBytes: f.fileSizeBytes,
+        source: 'content_file',
+      });
+      filesByEntity.set(key, arr);
+    }
+
     // 7. Homework & Student's Own Submissions
     const subByAssignmentId = new Map(studentSubs.map((s) => [s.assignmentId, s]));
     const homework = batchAssignments.map((hw) => {
@@ -414,18 +455,32 @@ export async function GET(req: NextRequest) {
       }
 
       const isPastDeadline = Boolean(hw.dueDate && hw.dueDate < todayStr);
+      const hwAttachments = [...(filesByEntity.get(`assignment:${hw.id}`) ?? [])];
+      if (hwAttachments.length === 0 && hw.attachmentName && hw.attachmentData) {
+        hwAttachments.push({
+          id: hw.id,
+          fileName: hw.attachmentName,
+          fileMime: 'application/pdf',
+          fileSizeBytes: 0,
+          source: 'assignment',
+        });
+      }
 
       return {
         id: hw.id,
         title: hw.title,
+        classLevel: hw.classLevel || student.currentClass,
         instructions: hw.instructions,
+        teacherRemarks: hw.teacherRemarks || null,
         subject: hw.subject,
+        assignedDate: hw.assignedDate || hw.createdAt.toISOString().slice(0, 10),
         dueDate: hw.dueDate,
         assignmentType: hw.assignmentType,
         batchName: batch?.name ?? 'Enrolled Batch',
-        teacherName: batchTeacher?.fullName || creatorUser?.fullName || 'Kinetic Faculty',
-        hasAttachment: Boolean(hw.attachmentName && hw.attachmentData),
-        attachmentName: hw.attachmentName,
+        teacherName: creatorUser?.fullName || batchTeacher?.fullName || 'Kinetic Faculty',
+        hasAttachment: hwAttachments.length > 0,
+        attachmentName: hwAttachments[0]?.fileName ?? hw.attachmentName,
+        attachments: hwAttachments,
         createdAt: hw.createdAt.toISOString(),
         status,
         isPastDeadline,
@@ -461,19 +516,39 @@ export async function GET(req: NextRequest) {
         }
         return false;
       })
-      .map((m) => ({
-        id: m.id,
-        title: m.title,
-        description: m.description,
-        subject: m.subject,
-        chapter: m.chapter,
-        classLevel: m.classLevel,
-        materialType: m.materialType,
-        fileName: m.fileName,
-        fileMime: m.fileMime,
-        fileSizeBytes: m.fileSizeBytes,
-        createdAt: m.createdAt.toISOString(),
-      }));
+      .map((m) => {
+        const matAttachments = [...(filesByEntity.get(`material:${m.id}`) ?? [])];
+        if (matAttachments.length === 0 && m.hasLegacyContent) {
+          matAttachments.push({
+            id: m.id,
+            fileName: m.fileName,
+            fileMime: m.fileMime,
+            fileSizeBytes: m.fileSizeBytes,
+            source: 'material',
+          });
+        }
+        const batchObj = m.batchId ? batchById.get(m.batchId) : null;
+        const uploader = m.uploadedByUserId ? userById.get(m.uploadedByUserId) : null;
+        return {
+          id: m.id,
+          title: m.title,
+          description: m.description,
+          teacherMessage: m.teacherMessage || null,
+          subject: m.subject,
+          chapter: m.chapter,
+          classLevel: m.classLevel,
+          batchName: batchObj?.name ?? null,
+          materialType: normalizeMaterialCategory(m.materialType),
+          fileName: matAttachments[0]?.fileName ?? m.fileName,
+          fileMime: matAttachments[0]?.fileMime ?? m.fileMime,
+          fileSizeBytes:
+            matAttachments.reduce((acc, f) => acc + (f.fileSizeBytes || 0), 0) || m.fileSizeBytes,
+          attachments: matAttachments,
+          uploadedByName: uploader?.fullName ?? 'Main Content Teacher',
+          createdAt: m.createdAt.toISOString(),
+          updatedAt: m.updatedAt.toISOString(),
+        };
+      });
 
     // 9. Announcements
     const formattedAnnouncements = annRows.map((a) => ({

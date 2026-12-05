@@ -13,6 +13,7 @@ import {
 } from '@/src/db/schema.ts';
 import {
   authenticateRequest,
+  canManageEducationalContent,
   computeGrade,
   hasAdminPermission,
   recordAuditLog,
@@ -193,10 +194,13 @@ export async function POST(req: NextRequest) {
     const body = await req.json();
     const resource = body.resource as string;
 
-    // 1. Add Question to Question Bank
+    // 1. Add Question to Question Bank (Centralized CMS: Main Content Teacher & Admin only)
     if (resource === 'question') {
-      if (authUser.role !== 'teacher' && !hasAdminPermission(authUser, 'examinations')) {
-        return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+      if (!canManageEducationalContent(authUser)) {
+        return NextResponse.json(
+          { error: 'Only the designated Main Content Teacher or Admin can add practice questions.' },
+          { status: 403 }
+        );
       }
       const parsed = questionSchema.safeParse(body);
       if (!parsed.success) {
@@ -431,18 +435,35 @@ export async function PATCH(req: NextRequest) {
 export async function DELETE(req: NextRequest) {
   try {
     const authUser = await authenticateRequest(req);
-    if (!authUser || (authUser.role !== 'teacher' && !hasAdminPermission(authUser, 'examinations'))) {
-      return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+    if (!authUser) {
+      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
+    const resource = req.nextUrl.searchParams.get('resource') || 'examination';
     const id = Number(req.nextUrl.searchParams.get('id'));
     if (!Number.isInteger(id) || id <= 0) {
-      return NextResponse.json({ error: 'Valid examination ID required.' }, { status: 400 });
+      return NextResponse.json({ error: 'Valid record ID required.' }, { status: 400 });
+    }
+
+    if (resource === 'question') {
+      if (!canManageEducationalContent(authUser)) {
+        return NextResponse.json(
+          { error: 'Only the designated Main Content Teacher or Admin can delete practice questions.' },
+          { status: 403 }
+        );
+      }
+      await db.delete(questions).where(eq(questions.id, id));
+      await recordAuditLog(authUser, 'QUESTION_DELETED', 'question', id);
+      return NextResponse.json({ success: true });
+    }
+
+    if (authUser.role !== 'teacher' && !hasAdminPermission(authUser, 'examinations')) {
+      return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
     }
     await db.delete(examinations).where(eq(examinations.id, id));
     await recordAuditLog(authUser, 'EXAM_DELETED', 'examination', id);
     return NextResponse.json({ success: true });
   } catch (error) {
     console.error('Exams DELETE failed:', error);
-    return NextResponse.json({ error: 'Unable to delete examination.' }, { status: 500 });
+    return NextResponse.json({ error: 'Unable to delete record.' }, { status: 500 });
   }
 }

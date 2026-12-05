@@ -86,6 +86,10 @@ export function ExamsAndAnalyticsPanel({
   onReload: () => Promise<void>;
 }) {
   const canAuthor = user.role === 'super_admin' || user.role === 'admin' || user.role === 'teacher';
+  const canManageQuestionBank =
+    user.role === 'super_admin' ||
+    user.role === 'admin' ||
+    (user.role === 'teacher' && Boolean(user.isMainContentTeacher));
   const [subTab, setSubTab] = useState<'exams' | 'bank' | 'marks' | 'results'>('exams');
   const [msg, setMsg] = useState<string | null>(null);
 
@@ -151,6 +155,7 @@ export function ExamsAndAnalyticsPanel({
         negativeMarks: Number(qNeg) || 0,
       }),
     });
+    const data = await res.json();
     if (res.ok) {
       setMsg('Question added to central Question Bank.');
       setQText('');
@@ -160,6 +165,8 @@ export function ExamsAndAnalyticsPanel({
       setOptD('');
       setCorrectAnswer('');
       await onReload();
+    } else {
+      setMsg(data.error || 'Only the designated Main Content Teacher or Admin can add practice questions.');
     }
   };
 
@@ -662,50 +669,56 @@ export function ExamsAndAnalyticsPanel({
 
       {subTab === 'bank' && canAuthor && (
         <div className="space-y-6">
-          <form
-            onSubmit={handleAddQuestion}
-            className="rounded-xl bg-[#0B1224] border border-slate-800 p-5 space-y-3"
-          >
-            <h3 className="text-sm font-semibold text-white">Add Question to Central Bank</h3>
-            <textarea
-              required
-              rows={2}
-              value={qText}
-              onChange={(e) => setQText(e.target.value)}
-              placeholder="Enter question text..."
-              className="w-full rounded-lg bg-[#060B18] border border-slate-800 px-3 py-2 text-xs text-white"
-            />
-            <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
-              <input value={qSubject} onChange={(e) => setQSubject(e.target.value)} placeholder="Subject" className="rounded-lg bg-[#060B18] border border-slate-800 px-3 py-2 text-xs text-white" />
-              <input value={qChapter} onChange={(e) => setQChapter(e.target.value)} placeholder="Chapter" className="rounded-lg bg-[#060B18] border border-slate-800 px-3 py-2 text-xs text-white" />
-              <input value={qTopic} onChange={(e) => setQTopic(e.target.value)} placeholder="Topic" className="rounded-lg bg-[#060B18] border border-slate-800 px-3 py-2 text-xs text-white" />
-              <select value={qDiff} onChange={(e) => setQDiff(e.target.value as 'Easy' | 'Medium' | 'Hard')} className="rounded-lg bg-[#060B18] border border-slate-800 px-3 py-2 text-xs text-white">
-                <option value="Easy">Easy</option>
-                <option value="Medium">Medium</option>
-                <option value="Hard">Hard</option>
-              </select>
-              <select value={qType} onChange={(e) => setQType(e.target.value as 'MCQ' | 'Subjective')} className="rounded-lg bg-[#060B18] border border-slate-800 px-3 py-2 text-xs text-white">
-                <option value="MCQ">MCQ</option>
-                <option value="Subjective">Subjective</option>
-              </select>
-            </div>
-            {qType === 'MCQ' && (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                <input value={optA} onChange={(e) => setOptA(e.target.value)} placeholder="Option A" className="rounded-lg bg-[#060B18] border border-slate-800 px-3 py-2 text-xs text-white" />
-                <input value={optB} onChange={(e) => setOptB(e.target.value)} placeholder="Option B" className="rounded-lg bg-[#060B18] border border-slate-800 px-3 py-2 text-xs text-white" />
-                <input value={optC} onChange={(e) => setOptC(e.target.value)} placeholder="Option C" className="rounded-lg bg-[#060B18] border border-slate-800 px-3 py-2 text-xs text-white" />
-                <input value={optD} onChange={(e) => setOptD(e.target.value)} placeholder="Option D" className="rounded-lg bg-[#060B18] border border-slate-800 px-3 py-2 text-xs text-white" />
+          {canManageQuestionBank ? (
+            <form
+              onSubmit={handleAddQuestion}
+              className="rounded-xl bg-[#0B1224] border border-slate-800 p-5 space-y-3"
+            >
+              <h3 className="text-sm font-semibold text-white">Add Question to Central Bank</h3>
+              <textarea
+                required
+                rows={2}
+                value={qText}
+                onChange={(e) => setQText(e.target.value)}
+                placeholder="Enter question text..."
+                className="w-full rounded-lg bg-[#060B18] border border-slate-800 px-3 py-2 text-xs text-white"
+              />
+              <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
+                <input value={qSubject} onChange={(e) => setQSubject(e.target.value)} placeholder="Subject" className="rounded-lg bg-[#060B18] border border-slate-800 px-3 py-2 text-xs text-white" />
+                <input value={qChapter} onChange={(e) => setQChapter(e.target.value)} placeholder="Chapter" className="rounded-lg bg-[#060B18] border border-slate-800 px-3 py-2 text-xs text-white" />
+                <input value={qTopic} onChange={(e) => setQTopic(e.target.value)} placeholder="Topic" className="rounded-lg bg-[#060B18] border border-slate-800 px-3 py-2 text-xs text-white" />
+                <select value={qDiff} onChange={(e) => setQDiff(e.target.value as 'Easy' | 'Medium' | 'Hard')} className="rounded-lg bg-[#060B18] border border-slate-800 px-3 py-2 text-xs text-white">
+                  <option value="Easy">Easy</option>
+                  <option value="Medium">Medium</option>
+                  <option value="Hard">Hard</option>
+                </select>
+                <select value={qType} onChange={(e) => setQType(e.target.value as 'MCQ' | 'Subjective')} className="rounded-lg bg-[#060B18] border border-slate-800 px-3 py-2 text-xs text-white">
+                  <option value="MCQ">MCQ</option>
+                  <option value="Subjective">Subjective</option>
+                </select>
               </div>
-            )}
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-              <input required value={correctAnswer} onChange={(e) => setCorrectAnswer(e.target.value)} placeholder="Exact Correct Answer / Key" className="rounded-lg bg-[#060B18] border border-slate-800 px-3 py-2 text-xs text-white" />
-              <input type="number" value={qMarks} onChange={(e) => setQMarks(e.target.value)} placeholder="Marks (+)" className="rounded-lg bg-[#060B18] border border-slate-800 px-3 py-2 text-xs font-mono text-white" />
-              <input type="number" value={qNeg} onChange={(e) => setQNeg(e.target.value)} placeholder="Negative Marks (-)" className="rounded-lg bg-[#060B18] border border-slate-800 px-3 py-2 text-xs font-mono text-white" />
+              {qType === 'MCQ' && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <input value={optA} onChange={(e) => setOptA(e.target.value)} placeholder="Option A" className="rounded-lg bg-[#060B18] border border-slate-800 px-3 py-2 text-xs text-white" />
+                  <input value={optB} onChange={(e) => setOptB(e.target.value)} placeholder="Option B" className="rounded-lg bg-[#060B18] border border-slate-800 px-3 py-2 text-xs text-white" />
+                  <input value={optC} onChange={(e) => setOptC(e.target.value)} placeholder="Option C" className="rounded-lg bg-[#060B18] border border-slate-800 px-3 py-2 text-xs text-white" />
+                  <input value={optD} onChange={(e) => setOptD(e.target.value)} placeholder="Option D" className="rounded-lg bg-[#060B18] border border-slate-800 px-3 py-2 text-xs text-white" />
+                </div>
+              )}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                <input required value={correctAnswer} onChange={(e) => setCorrectAnswer(e.target.value)} placeholder="Exact Correct Answer / Key" className="rounded-lg bg-[#060B18] border border-slate-800 px-3 py-2 text-xs text-white" />
+                <input type="number" value={qMarks} onChange={(e) => setQMarks(e.target.value)} placeholder="Marks (+)" className="rounded-lg bg-[#060B18] border border-slate-800 px-3 py-2 text-xs font-mono text-white" />
+                <input type="number" value={qNeg} onChange={(e) => setQNeg(e.target.value)} placeholder="Negative Marks (-)" className="rounded-lg bg-[#060B18] border border-slate-800 px-3 py-2 text-xs font-mono text-white" />
+              </div>
+              <button type="submit" className="px-5 py-2 rounded-lg bg-[#00D4FF] text-[#060B18] text-xs font-bold">
+                Save to Question Bank
+              </button>
+            </form>
+          ) : (
+            <div className="rounded-xl bg-[#0B1224] border border-amber-500/40 px-4 py-3 text-xs text-amber-200">
+              <strong>Read-Only Question Bank:</strong> Only the designated Main Content Teacher or Admin can add or delete central practice questions.
             </div>
-            <button type="submit" className="px-5 py-2 rounded-lg bg-[#00D4FF] text-[#060B18] text-xs font-bold">
-              Save to Question Bank
-            </button>
-          </form>
+          )}
 
           <div className="space-y-2.5">
             {questions.map((q) => (

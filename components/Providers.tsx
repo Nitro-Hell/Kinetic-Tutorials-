@@ -13,6 +13,7 @@ export interface SessionUser {
   role: 'super_admin' | 'admin' | 'teacher' | 'student' | 'parent';
   permissions: string[];
   preferredLanguage?: 'en' | 'hi';
+  isMainContentTeacher?: boolean;
 }
 
 export interface AuthState {

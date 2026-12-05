@@ -24,6 +24,7 @@ export const users = pgTable(
     role: text('role').notNull().default('student'), // super_admin | admin | teacher | student | parent
     permissions: jsonb('permissions').$type<string[]>().notNull().default([]),
     preferredLanguage: text('preferred_language').notNull().default('en'), // en | hi
+    isMainContentTeacher: boolean('is_main_content_teacher').notNull().default(false),
     isActive: boolean('is_active').notNull().default(true),
     createdAt: timestamp('created_at').defaultNow().notNull(),
     updatedAt: timestamp('updated_at').defaultNow().notNull(),
@@ -303,28 +304,48 @@ export const timetables = pgTable(
   (table) => [index('timetables_day_idx').on(table.dayOfWeek)]
 );
 
-// 11. Study Materials
+// 11. Study Materials (Centralized CMS — Teacher Notes, Institute PDFs, Worksheets)
 export const studyMaterials = pgTable(
   'study_materials',
   {
     id: serial('id').primaryKey(),
     title: text('title').notNull(),
     description: text('description'),
+    teacherMessage: text('teacher_message'),
     courseId: integer('course_id').references(() => courses.id, { onDelete: 'set null' }),
     batchId: integer('batch_id').references(() => batches.id, { onDelete: 'set null' }),
     classLevel: text('class_level').notNull(),
     subject: text('subject').notNull(),
-    chapter: text('chapter').notNull(),
+    chapter: text('chapter').notNull().default('General'),
     academicSession: text('academic_session').notNull().default('2026-27'),
-    materialType: text('material_type').notNull().default('PDF Notes'),
+    materialType: text('material_type').notNull().default('Teacher Notes'), // Teacher Notes | Institute PDFs | Worksheets
     fileName: text('file_name').notNull(),
     fileMime: text('file_mime').notNull().default('application/pdf'),
     fileSizeBytes: integer('file_size_bytes').notNull().default(0),
     fileContentBase64: text('file_content_base64'),
     uploadedByUserId: integer('uploaded_by_user_id').references(() => users.id, { onDelete: 'set null' }),
+    updatedByUserId: integer('updated_by_user_id').references(() => users.id, { onDelete: 'set null' }),
     createdAt: timestamp('created_at').defaultNow().notNull(),
+    updatedAt: timestamp('updated_at').defaultNow().notNull(),
   },
   (table) => [index('materials_batch_idx').on(table.batchId)]
+);
+
+// 11b. Multi-file Attachments for Study Materials & Homework
+export const contentFiles = pgTable(
+  'content_files',
+  {
+    id: serial('id').primaryKey(),
+    entityType: text('entity_type').notNull(), // material | assignment
+    entityId: integer('entity_id').notNull(),
+    fileName: text('file_name').notNull(),
+    fileMime: text('file_mime').notNull(),
+    fileSizeBytes: integer('file_size_bytes').notNull().default(0),
+    fileContentBase64: text('file_content_base64').notNull(),
+    uploadedByUserId: integer('uploaded_by_user_id').references(() => users.id, { onDelete: 'set null' }),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (table) => [index('content_files_entity_idx').on(table.entityType, table.entityId)]
 );
 
 // 12. Homework & Assignments
@@ -333,17 +354,22 @@ export const assignments = pgTable(
   {
     id: serial('id').primaryKey(),
     title: text('title').notNull(),
+    classLevel: text('class_level'),
     instructions: text('instructions').notNull(),
+    teacherRemarks: text('teacher_remarks'),
     batchId: integer('batch_id')
       .references(() => batches.id, { onDelete: 'cascade' })
       .notNull(),
     subject: text('subject').notNull(),
+    assignedDate: text('assigned_date'),
     dueDate: text('due_date').notNull(),
     assignmentType: text('assignment_type').notNull().default('Homework'), // Homework | Assignment
     attachmentName: text('attachment_name'),
     attachmentData: text('attachment_data'),
     createdByUserId: integer('created_by_user_id').references(() => users.id, { onDelete: 'set null' }),
+    updatedByUserId: integer('updated_by_user_id').references(() => users.id, { onDelete: 'set null' }),
     createdAt: timestamp('created_at').defaultNow().notNull(),
+    updatedAt: timestamp('updated_at').defaultNow().notNull(),
   },
   (table) => [index('assignments_batch_idx').on(table.batchId)]
 );

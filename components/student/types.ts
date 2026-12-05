@@ -158,17 +158,29 @@ export interface HomeworkSubmissionItem {
   reviewedAt: string | null;
 }
 
+export interface ContentAttachmentItem {
+  id: number;
+  fileName: string;
+  fileMime: string;
+  fileSizeBytes: number;
+  source: 'content_file' | 'material' | 'assignment';
+}
+
 export interface HomeworkItem {
   id: number;
   title: string;
+  classLevel?: string;
   instructions: string;
+  teacherRemarks?: string | null;
   subject: string;
+  assignedDate?: string;
   dueDate: string;
   assignmentType: string;
   batchName: string;
   teacherName: string;
   hasAttachment: boolean;
   attachmentName: string | null;
+  attachments?: ContentAttachmentItem[];
   createdAt: string;
   status: 'Pending' | 'Submitted' | 'Reviewed';
   isPastDeadline: boolean;
@@ -193,14 +205,19 @@ export interface StudyMaterialItem {
   id: number;
   title: string;
   description: string | null;
+  teacherMessage?: string | null;
   subject: string;
   chapter: string;
   classLevel: string;
-  materialType: string;
+  batchName?: string | null;
+  materialType: 'Teacher Notes' | 'Institute PDFs' | 'Worksheets' | string;
   fileName: string;
   fileMime: string;
   fileSizeBytes: number;
+  attachments?: ContentAttachmentItem[];
+  uploadedByName?: string;
   createdAt: string;
+  updatedAt?: string;
 }
 
 export interface StudentNotificationItem {
@@ -234,7 +251,12 @@ export interface StudentDashboardPayload {
   };
 }
 
-export type FileResourceType = 'material' | 'assignment' | 'submission' | 'announcement';
+export type FileResourceType =
+  | 'material'
+  | 'assignment'
+  | 'submission'
+  | 'announcement'
+  | 'content_file';
 
 export function formatFileSize(bytes: number): string {
   if (!bytes || bytes <= 0) return '—';

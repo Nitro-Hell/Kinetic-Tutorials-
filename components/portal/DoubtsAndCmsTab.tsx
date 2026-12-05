@@ -3,6 +3,7 @@
 import React, { useState } from 'react';
 import { Trash2, ShieldAlert, MessageSquare, CheckCircle2, Database } from 'lucide-react';
 import { SessionUser } from '../Providers';
+import { MainContentTeacherCard } from './MainContentTeacherCard';
 
 interface DoubtRow {
   id: number;
@@ -47,6 +48,7 @@ interface UserRow {
   fullName: string;
   role: string;
   permissions: string[];
+  isMainContentTeacher?: boolean;
   isActive: boolean;
 }
 
@@ -495,6 +497,7 @@ export function UsersAndAuditPanel({
   const [password, setPassword] = useState('');
   const [role, setRole] = useState<'admin' | 'teacher' | 'student' | 'parent'>('teacher');
   const [perms, setPerms] = useState<string[]>(['admissions', 'students', 'fees', 'attendance']);
+  const [makeMainContentTeacher, setMakeMainContentTeacher] = useState(false);
   const [linkedStudentId, setLinkedStudentId] = useState('');
   const [msg, setMsg] = useState<string | null>(null);
   const [demoInfo, setDemoInfo] = useState<Record<string, string> | null>(null);
@@ -511,6 +514,7 @@ export function UsersAndAuditPanel({
         password,
         role,
         permissions: role === 'admin' ? perms : [],
+        isMainContentTeacher: role === 'teacher' ? makeMainContentTeacher : false,
         linkedStudentId: role === 'parent' && linkedStudentId ? Number(linkedStudentId) : undefined,
         isPublicVerified: role === 'teacher',
       }),
@@ -519,11 +523,14 @@ export function UsersAndAuditPanel({
     if (!res.ok) {
       setMsg(data.error || 'Could not create account.');
     } else {
-      setMsg(`Account created for ${data.user.email} (${data.user.role}).`);
+      setMsg(
+        `Account created for ${data.user.email} (${data.user.role}${data.user.isMainContentTeacher ? ' · Main Content Teacher' : ''}).`
+      );
       setFullName('');
       setEmail('');
       setPhone('');
       setPassword('');
+      setMakeMainContentTeacher(false);
       await onReload();
     }
   };
@@ -638,6 +645,8 @@ export function UsersAndAuditPanel({
         </p>
       </div>
 
+      <MainContentTeacherCard apiFetch={apiFetch} onChanged={onReload} />
+
       {msg && (
         <div className="rounded-lg bg-emerald-950/60 border border-emerald-700/60 px-4 py-2.5 text-xs text-emerald-200">
           {msg}
@@ -661,6 +670,20 @@ export function UsersAndAuditPanel({
             <option value="parent">Parent</option>
           </select>
         </div>
+
+        {role === 'teacher' && (
+          <label className="inline-flex items-center gap-2 text-xs text-slate-200 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={makeMainContentTeacher}
+              onChange={(e) => setMakeMainContentTeacher(e.target.checked)}
+            />
+            <span>
+              Assign as designated <strong className="text-[#39FF14]">Main Content Teacher</strong>{' '}
+              (replaces any previous holder)
+            </span>
+          </label>
+        )}
 
         {role === 'admin' && (
           <div className="space-y-1.5">
@@ -714,11 +737,24 @@ export function UsersAndAuditPanel({
           <tbody className="divide-y divide-slate-800/70">
             {users.map((u) => (
               <tr key={u.id}>
-                <td className="py-3 px-4 font-medium text-white">{u.fullName}</td>
+                <td className="py-3 px-4 font-medium text-white">
+                  <span>{u.fullName}</span>
+                  {u.isMainContentTeacher && (
+                    <span className="ml-2 inline-block px-2 py-0.5 rounded bg-[#39FF14]/15 border border-[#39FF14]/40 text-[10px] font-bold text-[#39FF14]">
+                      Main Content Teacher
+                    </span>
+                  )}
+                </td>
                 <td className="py-3 px-4 font-mono text-slate-300">{u.email}</td>
                 <td className="py-3 px-4 text-[#00D4FF] font-semibold">{u.role}</td>
                 <td className="py-3 px-4 text-slate-400">
-                  {u.role === 'super_admin' ? 'Full Control' : u.permissions.join(', ') || 'Role Default'}
+                  {u.role === 'super_admin'
+                    ? 'Full Control'
+                    : u.isMainContentTeacher
+                      ? 'Central Content Upload, Edit & Delete'
+                      : u.role === 'teacher'
+                        ? 'Read-Only Content Access'
+                        : u.permissions.join(', ') || 'Role Default'}
                 </td>
                 <td className="py-3 px-4 text-[#39FF14]">{u.isActive ? 'Active' : 'Disabled'}</td>
               </tr>
