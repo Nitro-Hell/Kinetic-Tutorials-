@@ -24,7 +24,7 @@ export default function nextConfig(phase: string): NextConfig {
       ],
     },
     ...(process.env.VERCEL ? {} : { output: 'standalone' as const }),
-    serverExternalPackages: ['firebase-admin', 'pg', 'pg-native', 'drizzle-orm'],
+    serverExternalPackages: ['pg'],
     productionBrowserSourceMaps: false,
     experimental: {
       webpackMemoryOptimizations: true,

@@ -1,7 +1,7 @@
 import crypto from 'crypto';
 import { NextRequest } from 'next/server';
 import { eq } from 'drizzle-orm';
-import { getAdminAuth } from './firebase-admin.ts';
+import { verifyFirebaseIdToken } from './firebase-admin.ts';
 import { db } from '../db/index.ts';
 import { auditLogs, users } from '../db/schema.ts';
 
@@ -60,7 +60,18 @@ export interface AuthUser {
   isMainContentTeacher: boolean;
 }
 
-const OWNER_EMAILS = ['anju00754@gmail.com'];
+export function getOwnerEmails(): string[] {
+  const configured = [process.env.OWNER_EMAIL, process.env.OWNER_EMAILS]
+    .filter(Boolean)
+    .join(',')
+    .split(',')
+    .map((e) => e.trim().toLowerCase())
+    .filter(Boolean);
+  if (configured.length > 0) {
+    return Array.from(new Set(configured));
+  }
+  return ['anju00754@gmail.com'];
+}
 
 // Ephemeral fallback signing key when AUTH_SESSION_SECRET is unset
 declare global {
@@ -137,7 +148,7 @@ export function verifySessionToken(token: string): { uid: string; email: string;
 
 export async function getOrCreateFirebaseUser(uid: string, email: string, name?: string) {
   const normalizedEmail = email.trim().toLowerCase();
-  const isOwner = OWNER_EMAILS.includes(normalizedEmail);
+  const isOwner = getOwnerEmails().includes(normalizedEmail);
 
   // Check if user exists by email first (handles pre-created teacher/student/parent accounts)
   const existingByEmail = await db
@@ -223,7 +234,7 @@ export async function authenticateRequest(req: NextRequest): Promise<AuthUser | 
 
   // 2. Verify Firebase ID Token
   try {
-    const decoded = await getAdminAuth().verifyIdToken(token);
+    const decoded = await verifyFirebaseIdToken(token);
     const email = decoded.email || `${decoded.uid}@kinetic.local`;
     const dbUser = await getOrCreateFirebaseUser(decoded.uid, email, decoded.name);
     if (!dbUser || !dbUser.isActive) return null;

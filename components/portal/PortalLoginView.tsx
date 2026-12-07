@@ -400,6 +400,11 @@ export function PortalLoginView({ defaultTab = 'otp', studentMode = false }: Por
             >
               {busy ? 'Signing in...' : 'Continue with Google Sign-In'}
             </button>
+            <p className="text-[11px] text-slate-400 leading-relaxed">
+              On mobile, open this site directly in Chrome or Safari (not inside an in-app preview
+              browser), or sign in using the <strong className="text-slate-200">Email &amp; Pass</strong>{' '}
+              tab instead.
+            </p>
           </div>
         )}
 
