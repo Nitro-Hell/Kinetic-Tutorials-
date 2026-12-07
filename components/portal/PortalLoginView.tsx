@@ -58,7 +58,20 @@ export function PortalLoginView({ defaultTab = 'otp', studentMode = false }: Por
     try {
       await signInWithGoogle();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Google Sign-In was canceled or failed.');
+      const code = typeof err === 'object' && err !== null && 'code' in err ? String((err as { code?: unknown }).code) : '';
+      const rawMessage = err instanceof Error ? err.message : '';
+      if (code === 'auth/unauthorized-domain' || rawMessage.includes('auth/unauthorized-domain')) {
+        const host = typeof window !== 'undefined' ? window.location.hostname : 'this domain';
+        setError(
+          `Google Sign-In is blocked for "${host}". Add "${host}" in Firebase Console → Authentication → Settings → Authorized domains.`
+        );
+      } else if (code === 'auth/popup-blocked' || rawMessage.includes('auth/popup-blocked')) {
+        setError('Google Sign-In popup was blocked by your browser. Allow popups for this site and try again.');
+      } else if (code === 'auth/popup-closed-by-user' || rawMessage.includes('auth/popup-closed-by-user')) {
+        setError('Google Sign-In popup was closed before finishing. Please try again.');
+      } else {
+        setError(rawMessage || 'Google Sign-In was canceled or failed.');
+      }
     } finally {
       setBusy(false);
     }
@@ -75,6 +88,18 @@ export function PortalLoginView({ defaultTab = 'otp', studentMode = false }: Por
     setBusy(false);
   };
 
+  const parseJsonResponse = async (res: Response) => {
+    const contentType = res.headers.get('content-type') || '';
+    if (!contentType.includes('application/json')) {
+      return null;
+    }
+    try {
+      return await res.json();
+    } catch {
+      return null;
+    }
+  };
+
   const handleRequestOtp = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     setBusy(true);
@@ -86,13 +111,18 @@ export function PortalLoginView({ defaultTab = 'otp', studentMode = false }: Por
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ phone: phone.trim() }),
       });
-      const data = await res.json();
+      const data = await parseJsonResponse(res);
       if (!res.ok) {
-        if (typeof data.retryAfterSeconds === 'number') {
+        if (typeof data?.retryAfterSeconds === 'number') {
           setCooldown(data.retryAfterSeconds);
         }
-        setError(data.error || 'Unable to send OTP.');
-      } else {
+        setError(
+          data?.error ||
+            (res.status === 503
+              ? 'Database is not configured on this deployment.'
+              : `Unable to send OTP (HTTP ${res.status}).`)
+        );
+      } else if (data) {
         setOtpSent(true);
         setMaskedPhone(data.maskedPhone || phone);
         setCooldown(data.cooldownSeconds ?? 60);
@@ -102,9 +132,11 @@ export function PortalLoginView({ defaultTab = 'otp', studentMode = false }: Por
             ? `सत्यापन कोड ${data.maskedPhone} पर जारी किया गया है।`
             : `Verification code issued for ${data.maskedPhone}.`
         );
+      } else {
+        setError('Unexpected response from OTP service. Please try again.');
       }
     } catch {
-      setError('Network error while requesting OTP. Please try again.');
+      setError('Could not reach the OTP service. Please check your connection and try again.');
     } finally {
       setBusy(false);
     }
@@ -120,17 +152,24 @@ export function PortalLoginView({ defaultTab = 'otp', studentMode = false }: Por
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ phone: phone.trim(), otp: otp.trim() }),
       });
-      const data = await res.json();
+      const data = await parseJsonResponse(res);
       if (!res.ok) {
-        setError(data.error || 'OTP verification failed.');
-      } else if (data.token) {
+        setError(
+          data?.error ||
+            (res.status === 503
+              ? 'Database is not configured on this deployment.'
+              : `OTP verification failed (HTTP ${res.status}).`)
+        );
+      } else if (data?.token) {
         const ok = await signInWithOtpToken(data.token);
         if (!ok) {
           setError('Session initialization failed. Please try again.');
         }
+      } else {
+        setError('Unexpected response from OTP verification service.');
       }
     } catch {
-      setError('Network error while verifying OTP.');
+      setError('Could not reach the OTP verification service. Please check your connection.');
     } finally {
       setBusy(false);
     }

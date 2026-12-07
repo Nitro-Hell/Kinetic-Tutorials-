@@ -24,11 +24,13 @@ export default function nextConfig(phase: string): NextConfig {
       ],
     },
     ...(process.env.VERCEL ? {} : { output: 'standalone' as const }),
+    serverExternalPackages: ['firebase-admin', 'pg', 'pg-native', 'drizzle-orm'],
     productionBrowserSourceMaps: false,
     experimental: {
       webpackMemoryOptimizations: true,
       workerThreads: false,
       cpus: 1,
+      optimizePackageImports: ['lucide-react', 'recharts', 'motion'],
     },
     webpack: (config, { dev }) => {
       if (dev && process.env.DISABLE_HMR === 'true') {

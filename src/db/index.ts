@@ -43,7 +43,7 @@ function hasDiscreteSqlConfig(): boolean {
 }
 
 function getValidPostgresConnectionString(): string | undefined {
-  const raw = process.env.DATABASE_URL?.trim();
+  const raw = (process.env.DATABASE_URL || process.env.POSTGRES_URL)?.trim();
   if (!raw || !/^postgres(?:ql)?:\/\//i.test(raw)) {
     return undefined;
   }
@@ -53,6 +53,24 @@ function getValidPostgresConnectionString(): string | undefined {
   } catch {
     return undefined;
   }
+}
+
+export function isDatabaseConnectionError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  const e = err as { code?: string; message?: string; cause?: { code?: string; message?: string } };
+  const code = e.code || e.cause?.code || '';
+  const msg = `${e.message || ''} ${e.cause?.message || ''}`.toLowerCase();
+  return (
+    ['ECONNREFUSED', 'ENOTFOUND', 'ETIMEDOUT', 'ECONNRESET', '28P01', '3D000', '57P01', '57P03'].includes(
+      code
+    ) ||
+    msg.includes('connect econnrefused') ||
+    msg.includes('timeout expired') ||
+    msg.includes('connection terminated') ||
+    msg.includes('getaddrinfo enotfound') ||
+    msg.includes('password authentication failed') ||
+    msg.includes('does not exist')
+  );
 }
 
 export function isDatabaseConfigured(): boolean {
@@ -105,5 +123,21 @@ export const createPool = () => {
   return global._postgresPool;
 };
 
-const pool = createPool();
-export const db = drizzle(pool, { schema });
+type DbInstance = ReturnType<typeof drizzle<typeof schema>>;
+
+let _dbInstance: DbInstance | null = null;
+
+export function getDb(): DbInstance {
+  if (!_dbInstance) {
+    _dbInstance = drizzle(createPool(), { schema });
+  }
+  return _dbInstance;
+}
+
+export const db: DbInstance = new Proxy({} as DbInstance, {
+  get(_target, prop, receiver) {
+    const instance = getDb();
+    const value = Reflect.get(instance, prop, receiver);
+    return typeof value === 'function' ? value.bind(instance) : value;
+  },
+});

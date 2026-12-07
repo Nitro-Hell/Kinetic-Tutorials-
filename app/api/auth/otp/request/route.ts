@@ -2,7 +2,7 @@ import crypto from 'crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { desc, eq } from 'drizzle-orm';
 import { z } from 'zod';
-import { db } from '@/src/db/index.ts';
+import { db, isDatabaseConfigured, isDatabaseConnectionError } from '@/src/db/index.ts';
 import { studentOtpChallenges, students } from '@/src/db/schema.ts';
 import { checkRateLimit, getClientIp, hashPassword } from '@/src/lib/auth-server.ts';
 import { maskPhone, normalizePhone } from '@/src/lib/student-helpers.ts';
@@ -16,6 +16,16 @@ const RESEND_COOLDOWN_SECONDS = 60;
 
 export async function POST(req: NextRequest) {
   try {
+    if (!isDatabaseConfigured()) {
+      return NextResponse.json(
+        {
+          error:
+            'Database is not configured on this deployment. Add DATABASE_URL in your hosting environment variables.',
+        },
+        { status: 503 }
+      );
+    }
+
     const ip = getClientIp(req);
     if (!checkRateLimit(`otp_req_ip:${ip}`, 12, 15 * 60_000)) {
       return NextResponse.json(
@@ -182,6 +192,12 @@ export async function POST(req: NextRequest) {
     });
   } catch (error) {
     console.error('OTP request failed:', error);
+    if (isDatabaseConnectionError(error)) {
+      return NextResponse.json(
+        { error: 'Unable to reach the PostgreSQL database from this deployment.' },
+        { status: 503 }
+      );
+    }
     return NextResponse.json(
       { error: 'Unable to generate verification code. Please try again.' },
       { status: 500 }

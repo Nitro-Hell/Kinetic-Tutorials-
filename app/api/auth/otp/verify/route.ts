@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { and, desc, eq, isNull } from 'drizzle-orm';
 import { z } from 'zod';
-import { db } from '@/src/db/index.ts';
+import { db, isDatabaseConfigured, isDatabaseConnectionError } from '@/src/db/index.ts';
 import { studentOtpChallenges, students, users } from '@/src/db/schema.ts';
 import {
   checkRateLimit,
@@ -19,6 +19,16 @@ const otpVerifySchema = z.object({
 
 export async function POST(req: NextRequest) {
   try {
+    if (!isDatabaseConfigured()) {
+      return NextResponse.json(
+        {
+          error:
+            'Database is not configured on this deployment. Add DATABASE_URL in your hosting environment variables.',
+        },
+        { status: 503 }
+      );
+    }
+
     const ip = getClientIp(req);
     if (!checkRateLimit(`otp_verify_ip:${ip}`, 20, 15 * 60_000)) {
       return NextResponse.json(
@@ -225,6 +235,12 @@ export async function POST(req: NextRequest) {
     });
   } catch (error) {
     console.error('OTP verify failed:', error);
+    if (isDatabaseConnectionError(error)) {
+      return NextResponse.json(
+        { error: 'Unable to reach the PostgreSQL database from this deployment.' },
+        { status: 503 }
+      );
+    }
     return NextResponse.json(
       { error: 'Verification failed. Please try again.' },
       { status: 500 }

@@ -1,7 +1,7 @@
 import crypto from 'crypto';
 import { NextRequest } from 'next/server';
 import { eq } from 'drizzle-orm';
-import { adminAuth } from './firebase-admin.ts';
+import { getAdminAuth } from './firebase-admin.ts';
 import { db } from '../db/index.ts';
 import { auditLogs, users } from '../db/schema.ts';
 
@@ -71,6 +71,15 @@ declare global {
 function getSessionSecret(): string {
   if (process.env.AUTH_SESSION_SECRET && process.env.AUTH_SESSION_SECRET.length >= 16) {
     return process.env.AUTH_SESSION_SECRET;
+  }
+  const envSeed =
+    process.env.DATABASE_URL?.trim() ||
+    process.env.POSTGRES_URL?.trim() ||
+    (process.env.SQL_PASSWORD && process.env.SQL_HOST
+      ? `${process.env.SQL_HOST}:${process.env.SQL_DB_NAME || ''}:${process.env.SQL_PASSWORD}`
+      : '');
+  if (envSeed) {
+    return crypto.createHash('sha256').update(`kt-session:${envSeed}`).digest('hex');
   }
   if (!global._kineticSessionSecret) {
     global._kineticSessionSecret = crypto.randomBytes(32).toString('hex');
@@ -214,7 +223,7 @@ export async function authenticateRequest(req: NextRequest): Promise<AuthUser | 
 
   // 2. Verify Firebase ID Token
   try {
-    const decoded = await adminAuth.verifyIdToken(token);
+    const decoded = await getAdminAuth().verifyIdToken(token);
     const email = decoded.email || `${decoded.uid}@kinetic.local`;
     const dbUser = await getOrCreateFirebaseUser(decoded.uid, email, decoded.name);
     if (!dbUser || !dbUser.isActive) return null;

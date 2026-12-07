@@ -99,34 +99,60 @@ export function Providers({ children }: { children: React.ReactNode }) {
 
   const t = useCallback((key: string) => translate(lang, key), [lang]);
 
-  const loadProfileWithToken = useCallback(async (bearerToken: string) => {
+  const parseJsonSafely = useCallback(async (res: Response): Promise<Record<string, unknown> | null> => {
+    const contentType = res.headers.get('content-type') || '';
+    if (!contentType.includes('application/json')) {
+      return null;
+    }
     try {
-      const res = await fetch('/api/auth/me', {
-        headers: { Authorization: `Bearer ${bearerToken}` },
-      });
-      if (!res.ok) {
-        setUser(null);
-        setToken(null);
-        return false;
-      }
-      const data = await res.json();
-      setUser(data.user);
-      setToken(bearerToken);
-      setTeacherProfile(data.teacherProfile ?? null);
-      setStudentProfile(data.studentProfile ?? null);
-      setParentProfile(data.parentProfile ?? null);
-      setLinkedStudents(data.linkedStudents ?? []);
-      if (data.user?.preferredLanguage === 'hi' || data.user?.preferredLanguage === 'en') {
-        setLangState(data.user.preferredLanguage);
-        if (typeof document !== 'undefined') {
-          document.documentElement.lang = data.user.preferredLanguage;
-        }
-      }
-      return true;
+      return (await res.json()) as Record<string, unknown>;
     } catch {
-      return false;
+      return null;
     }
   }, []);
+
+  const loadProfileWithToken = useCallback(
+    async (bearerToken: string): Promise<{ ok: boolean; error?: string }> => {
+      try {
+        const res = await fetch('/api/auth/me', {
+          headers: { Authorization: `Bearer ${bearerToken}` },
+        });
+        const data = await parseJsonSafely(res);
+        if (!res.ok) {
+          setUser(null);
+          setToken(null);
+          const msg =
+            (typeof data?.error === 'string' && data.error) ||
+            (res.status === 503
+              ? 'Database service is unavailable on this deployment.'
+              : res.status >= 500
+                ? `Server error (${res.status}) while loading your account profile.`
+                : 'Your session could not be verified. Please sign in again.');
+          return { ok: false, error: msg };
+        }
+        if (!data || !data.user) {
+          return { ok: false, error: 'Invalid profile response from server.' };
+        }
+        const profileUser = data.user as SessionUser;
+        setUser(profileUser);
+        setToken(bearerToken);
+        setTeacherProfile((data.teacherProfile as Record<string, unknown>) ?? null);
+        setStudentProfile((data.studentProfile as Record<string, unknown>) ?? null);
+        setParentProfile((data.parentProfile as Record<string, unknown>) ?? null);
+        setLinkedStudents((data.linkedStudents as Array<Record<string, unknown>>) ?? []);
+        if (profileUser.preferredLanguage === 'hi' || profileUser.preferredLanguage === 'en') {
+          setLangState(profileUser.preferredLanguage);
+          if (typeof document !== 'undefined') {
+            document.documentElement.lang = profileUser.preferredLanguage;
+          }
+        }
+        return { ok: true };
+      } catch {
+        return { ok: false, error: 'Unable to reach the server. Please check your connection and try again.' };
+      }
+    },
+    [parseJsonSafely]
+  );
 
   // Listen to Firebase Auth state (keeps ID token strictly in React memory, never localStorage)
   useEffect(() => {
@@ -155,7 +181,10 @@ export function Providers({ children }: { children: React.ReactNode }) {
     }
     const result = await signInWithPopup(auth, googleAuthProvider);
     const idToken = await result.user.getIdToken();
-    await loadProfileWithToken(idToken);
+    const loaded = await loadProfileWithToken(idToken);
+    if (!loaded.ok) {
+      throw new Error(loaded.error || 'Signed in with Google, but failed to load your portal account.');
+    }
   }, [loadProfileWithToken]);
 
   const signInWithEmail = useCallback(
@@ -166,22 +195,39 @@ export function Providers({ children }: { children: React.ReactNode }) {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ email, password }),
         });
-        const data = await res.json();
+        const data = await parseJsonSafely(res);
         if (!res.ok) {
-          return { ok: false, error: data.error || 'Invalid credentials.' };
+          const msg =
+            (typeof data?.error === 'string' && data.error) ||
+            (res.status === 503
+              ? 'Database is not configured or unreachable on this deployment.'
+              : res.status >= 500
+                ? `Server error (${res.status}). Check your deployment environment variables and database connection.`
+                : 'Invalid email or password.');
+          return { ok: false, error: msg };
         }
-        await loadProfileWithToken(data.token);
+        if (!data || typeof data.token !== 'string') {
+          return { ok: false, error: 'Unexpected response from login service.' };
+        }
+        const loaded = await loadProfileWithToken(data.token);
+        if (!loaded.ok) {
+          return { ok: false, error: loaded.error || 'Unable to initialize your session.' };
+        }
         return { ok: true };
       } catch {
-        return { ok: false, error: 'Network error. Please check your connection.' };
+        return {
+          ok: false,
+          error: 'Could not reach the authentication server. Please check your internet connection and try again.',
+        };
       }
     },
-    [loadProfileWithToken]
+    [loadProfileWithToken, parseJsonSafely]
   );
 
   const signInWithOtpToken = useCallback(
     async (bearerToken: string): Promise<boolean> => {
-      return loadProfileWithToken(bearerToken);
+      const res = await loadProfileWithToken(bearerToken);
+      return res.ok;
     },
     [loadProfileWithToken]
   );

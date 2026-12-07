@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { eq } from 'drizzle-orm';
 import { z } from 'zod';
-import { db } from '@/src/db/index.ts';
+import { db, isDatabaseConfigured, isDatabaseConnectionError } from '@/src/db/index.ts';
 import { users } from '@/src/db/schema.ts';
 import {
   authenticateRequest,
@@ -33,6 +33,16 @@ export async function POST(req: NextRequest) {
   }
 
   try {
+    if (!isDatabaseConfigured()) {
+      return NextResponse.json(
+        {
+          error:
+            'Database is not configured on this deployment. Add DATABASE_URL (or SQL_HOST, SQL_DB_NAME, SQL_USER, SQL_PASSWORD) in your hosting environment variables.',
+        },
+        { status: 503 }
+      );
+    }
+
     const body = await req.json();
     const parsed = loginSchema.safeParse(body);
     if (!parsed.success) {
@@ -49,7 +59,16 @@ export async function POST(req: NextRequest) {
     if (!user.isActive) {
       return NextResponse.json({ error: 'Account is deactivated. Contact institute administration.' }, { status: 403 });
     }
-    if (!user.passwordHash || !verifyPassword(parsed.data.password, user.passwordHash)) {
+    if (!user.passwordHash) {
+      return NextResponse.json(
+        {
+          error:
+            'This account uses Google Sign-In and has no password set yet. Sign in with Google first, then set a password from your portal settings.',
+        },
+        { status: 401 }
+      );
+    }
+    if (!verifyPassword(parsed.data.password, user.passwordHash)) {
       return NextResponse.json({ error: 'Invalid email or password.' }, { status: 401 });
     }
 
@@ -94,6 +113,15 @@ export async function POST(req: NextRequest) {
     });
   } catch (error) {
     console.error('Login error:', error);
+    if (isDatabaseConnectionError(error)) {
+      return NextResponse.json(
+        {
+          error:
+            'Unable to reach the PostgreSQL database from this deployment. Verify DATABASE_URL and ensure tables are migrated.',
+        },
+        { status: 503 }
+      );
+    }
     return NextResponse.json({ error: 'Authentication service error.' }, { status: 500 });
   }
 }
