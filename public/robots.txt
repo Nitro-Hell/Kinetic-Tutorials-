@@ -1,0 +1,5 @@
+User-agent: *
+Allow: /
+Disallow: /portal
+
+Sitemap: https://kinetic-tutorials.vercel.app/sitemap.xml
