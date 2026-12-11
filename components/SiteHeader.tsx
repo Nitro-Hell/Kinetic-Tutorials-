@@ -52,11 +52,11 @@ export function SiteHeader({ onOpenEnquiry }: SiteHeaderProps) {
   return (
     <header className="sticky top-0 z-40 bg-[#060B18]/88 backdrop-blur-xl border-b border-slate-800/80 no-print">
       <KineticScrollProgress />
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-6">
+      <div className="max-w-7xl mx-auto w-full px-3 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-2 sm:gap-4">
         {/* Zone 1: Brand lockup (single line, no descriptor tags) */}
         <Link href="/" className="flex items-center gap-3 whitespace-nowrap shrink-0 group">
           <KineticLogo size="sm" />
-          <span className="font-display text-base sm:text-lg font-extrabold tracking-tight">
+          <span className="hidden sm:inline font-display text-base lg:text-lg font-extrabold tracking-tight">
             <span className="text-[#00D4FF] drop-shadow-[0_0_8px_rgba(0,212,255,0.4)] transition-all duration-300 group-hover:drop-shadow-[0_0_12px_rgba(0,212,255,0.75)]">
               KINETIC
             </span>{' '}
@@ -67,7 +67,7 @@ export function SiteHeader({ onOpenEnquiry }: SiteHeaderProps) {
         </Link>
 
         {/* Zone 2: Clean 5 single-line nav links with sliding active indicator */}
-        <nav className="hidden lg:flex items-center gap-7 text-sm font-medium text-slate-300">
+        <nav className="hidden xl:flex items-center gap-5 text-sm font-medium text-slate-300">
           {primaryLinks.map((link) => {
             const active = isActivePath(link.href);
             return (
@@ -143,7 +143,7 @@ export function SiteHeader({ onOpenEnquiry }: SiteHeaderProps) {
         </nav>
 
         {/* Zone 3: Search + Language toggle + Primary action */}
-        <div className="hidden lg:flex items-center gap-2.5 shrink-0">
+        <div className="hidden xl:flex items-center gap-2 shrink-0">
           <GlobalSearch />
 
           <button
@@ -182,7 +182,7 @@ export function SiteHeader({ onOpenEnquiry }: SiteHeaderProps) {
         </div>
 
         {/* Mobile controls */}
-        <div className="flex lg:hidden items-center gap-2">
+        <div className="flex xl:hidden items-center gap-1.5 sm:gap-2 shrink-0">
           <GlobalSearch mobileCompact />
           <button
             type="button"
@@ -211,7 +211,7 @@ export function SiteHeader({ onOpenEnquiry }: SiteHeaderProps) {
             animate={reducedMotion ? { opacity: 1 } : { opacity: 1, height: 'auto' }}
             exit={reducedMotion ? { opacity: 0 } : { opacity: 0, height: 0 }}
             transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
-            className="lg:hidden overflow-hidden border-t border-slate-800 bg-[#080F20]"
+            className="xl:hidden overflow-hidden border-t border-slate-800 bg-[#080F20]"
           >
             <div className="px-4 py-5 space-y-4 max-h-[82vh] overflow-y-auto">
               <div className="grid grid-cols-2 gap-2">

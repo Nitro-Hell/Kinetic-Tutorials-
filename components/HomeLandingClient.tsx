@@ -328,8 +328,8 @@ export function HomeLandingClient({
               </div>
 
               {/* Interactive Segmented Category & Senior Secondary Stream Filters */}
-              <div className="flex flex-col items-start md:items-end gap-2.5 self-start md:self-auto">
-                <div className="inline-flex items-center p-1 rounded-lg bg-[#0B1224] border border-slate-800">
+              <div className="flex w-full min-w-0 max-w-full flex-col items-start gap-2.5 self-start md:w-auto md:items-end md:self-auto">
+                <div className="flex max-w-full flex-wrap items-center p-1 rounded-lg bg-[#0B1224] border border-slate-800">
                   {(
                     [
                       { id: 'all', label: t('tabAll') },
@@ -346,7 +346,7 @@ export function HomeLandingClient({
                           setCourseFilter(tab.id);
                           if (tab.id === 'competitive') setStreamFilter('all');
                         }}
-                        className={`relative px-3.5 py-2 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 ${
+                        className={`relative px-2.5 sm:px-3.5 py-2 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 ${
                           active ? 'text-[#060B18]' : 'text-slate-300 hover:text-white'
                         }`}
                       >
@@ -370,7 +370,7 @@ export function HomeLandingClient({
                       animate={{ opacity: 1, y: 0 }}
                       exit={reducedMotion ? { opacity: 0 } : { opacity: 0, y: -6 }}
                       transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
-                      className="inline-flex flex-wrap items-center gap-1.5 text-[11px]"
+                      className="flex max-w-full flex-wrap items-center gap-1.5 text-[11px]"
                     >
                       <span className="font-mono text-slate-500 mr-1">11–12 Stream:</span>
                       {(

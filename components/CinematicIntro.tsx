@@ -215,11 +215,14 @@ export function CinematicIntro() {
   const taglineRef = useRef<HTMLParagraphElement>(null);
   const specularGlintRef = useRef<HTMLDivElement>(null);
   const dropletRef = useRef<HTMLDivElement>(null);
+  const finishIntroRef = useRef<(() => void) | null>(null);
 
   // Client-only activation (prevents SSR hydration mismatches)
   useEffect(() => {
     const id = window.requestAnimationFrame(() => {
       if (shouldPlayIntroOnClient()) {
+        // Mark the session immediately, so a reload never replays the intro
+        markIntroSeenInSession();
         setPhase('playing');
       } else {
         setPhase('done');
@@ -227,6 +230,15 @@ export function CinematicIntro() {
     });
     return () => window.cancelAnimationFrame(id);
   }, []);
+
+  // Hard failsafe: the intro can never stay on screen longer than 4 seconds
+  useEffect(() => {
+    if (phase !== 'playing') return;
+    const timer = window.setTimeout(() => {
+      finishIntroRef.current?.();
+    }, 4000);
+    return () => window.clearTimeout(timer);
+  }, [phase]);
 
   // Safety timeout: start timeline even if dynamic WebGL chunk takes longer than 1.2s
   useEffect(() => {
@@ -262,6 +274,10 @@ export function CinematicIntro() {
     markIntroSeenInSession();
     setPhase('done');
   }, []);
+
+  useEffect(() => {
+    finishIntroRef.current = finishIntro;
+  }, [finishIntro]);
 
   const handleSkip = useCallback(() => {
     timelineRef.current?.kill();
@@ -554,6 +570,9 @@ export function CinematicIntro() {
 
       // Final clean fade-out completing at exact 4.00s
       tl.to(overlayEl, { opacity: 0, duration: 0.22, ease: 'power2.inOut' }, 3.78);
+
+      // Play the full choreography in about 2.4 seconds instead of 4
+      tl.timeScale(1.7);
 
       timelineRef.current = tl;
     }, overlayRef);

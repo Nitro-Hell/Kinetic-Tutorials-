@@ -1,10 +1,10 @@
 import crypto from 'crypto';
 import { NextRequest, NextResponse } from 'next/server';
-import { desc, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { db, isDatabaseConfigured, isDatabaseConnectionError } from '@/src/db/index.ts';
-import { studentOtpChallenges, students } from '@/src/db/schema.ts';
+import { students, users } from '@/src/db/schema.ts';
 import { checkRateLimit, getClientIp, hashPassword } from '@/src/lib/auth-server.ts';
+import { readOtpChallenge, writeOtpChallenge, type OtpIdentity } from '@/src/lib/otp.ts';
 import { maskPhone, normalizePhone } from '@/src/lib/student-helpers.ts';
 
 const otpRequestSchema = z.object({
@@ -13,6 +13,7 @@ const otpRequestSchema = z.object({
 
 const OTP_TTL_SECONDS = 300; // 5 minutes
 const RESEND_COOLDOWN_SECONDS = 60;
+const MAX_ATTEMPTS = 5;
 
 export async function POST(req: NextRequest) {
   try {
@@ -58,19 +59,11 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // Enforce 60-second resend cooldown using PostgreSQL timestamp
-    const latestChallenges = await db
-      .select()
-      .from(studentOtpChallenges)
-      .where(eq(studentOtpChallenges.phoneNormalized, phoneNorm))
-      .orderBy(desc(studentOtpChallenges.createdAt))
-      .limit(1);
-
-    if (latestChallenges.length > 0) {
-      const elapsedSec = Math.floor(
-        (Date.now() - new Date(latestChallenges[0].createdAt).getTime()) / 1000
-      );
-      if (elapsedSec < RESEND_COOLDOWN_SECONDS) {
+    // Enforce the 60-second resend cooldown
+    const existing = await readOtpChallenge(phoneNorm);
+    if (existing) {
+      const elapsedSec = Math.floor((Date.now() - Number(existing.issuedAt)) / 1000);
+      if (Number.isFinite(elapsedSec) && elapsedSec >= 0 && elapsedSec < RESEND_COOLDOWN_SECONDS) {
         const retryAfterSeconds = RESEND_COOLDOWN_SECONDS - elapsedSec;
         return NextResponse.json(
           {
@@ -82,48 +75,68 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    // Match against registered students only
-    const allStudents = await db.select().from(students);
-    const matchedStudent = allStudents.find(
-      (s) => normalizePhone(s.phone) === phoneNorm
-    );
+    // Resolve the account that owns this mobile number:
+    // 1. An active enrolled student record, or
+    // 2. An active portal account (owner, admin, teacher, parent, student user) with this phone.
+    let identity: OtpIdentity | null = null;
 
-    if (!matchedStudent) {
+    const allStudents = await db.select().from(students);
+    const matchedStudent = allStudents.find((s) => normalizePhone(s.phone) === phoneNorm);
+    if (matchedStudent) {
+      if (matchedStudent.status !== 'Active') {
+        return NextResponse.json(
+          {
+            error:
+              'Your student account is currently inactive. Please contact Kinetic Tutorials administration.',
+          },
+          { status: 403 }
+        );
+      }
+      identity = { kind: 'student', id: matchedStudent.id };
+    } else {
+      const allUsers = await db.select().from(users);
+      const matchedUser = allUsers.find(
+        (u) => u.phone && normalizePhone(u.phone) === phoneNorm
+      );
+      if (matchedUser) {
+        if (!matchedUser.isActive) {
+          return NextResponse.json(
+            {
+              error:
+                'This portal account is currently inactive. Please contact Kinetic Tutorials administration.',
+            },
+            { status: 403 }
+          );
+        }
+        identity = { kind: 'user', id: matchedUser.id, role: matchedUser.role };
+      }
+    }
+
+    if (!identity) {
       return NextResponse.json(
         {
           error:
-            'This mobile number is not registered with Kinetic Tutorials. Please contact the institute office.',
+            'This mobile number is not linked to any Kinetic Tutorials account. Please contact the institute office to register your number.',
         },
         { status: 404 }
       );
     }
 
-    if (matchedStudent.status !== 'Active') {
-      return NextResponse.json(
-        {
-          error:
-            'Your student account is currently inactive. Please contact Kinetic Tutorials administration.',
-        },
-        { status: 403 }
-      );
-    }
-
-    // Generate cryptographically random 6-digit OTP and store salted scrypt hash
+    // Generate a cryptographically random 6-digit OTP and store a salted scrypt hash
     const otpCode = String(crypto.randomInt(100000, 1000000));
-    const otpHash = hashPassword(otpCode);
-    const expiresAt = new Date(Date.now() + OTP_TTL_SECONDS * 1000);
-
-    await db.insert(studentOtpChallenges).values({
-      studentId: matchedStudent.id,
+    const now = Date.now();
+    await writeOtpChallenge({
+      otpHash: hashPassword(otpCode),
       phoneNormalized: phoneNorm,
-      otpHash,
+      issuedAt: now,
+      expiresAt: now + OTP_TTL_SECONDS * 1000,
       attempts: 0,
-      maxAttempts: 5,
-      expiresAt,
-      ipAddress: ip,
+      maxAttempts: MAX_ATTEMPTS,
+      consumedAt: null,
+      identity,
     });
 
-    // Deliver via configured external SMS provider only if valid HTTPS endpoint and API key are configured
+    // Deliver via a configured external SMS provider if an HTTPS endpoint and API key exist
     const smsApiKey = (process.env.SMS_PROVIDER_API_KEY || '').replace(/^"|"$/g, '').trim();
     const smsUrlRaw = (process.env.SMS_PROVIDER_URL || '').replace(/^"|"$/g, '').trim();
 
@@ -154,7 +167,7 @@ export async function POST(req: NextRequest) {
           },
           body: JSON.stringify({
             to: `+91${phoneNorm}`,
-            message: `Your Kinetic Tutorials Student Dashboard verification code is ${otpCode}. Valid for 5 minutes. Do not share this code.`,
+            message: `Your Kinetic Tutorials portal verification code is ${otpCode}. Valid for 5 minutes. Do not share this code.`,
           }),
         });
         if (!smsRes.ok) {
@@ -181,7 +194,7 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    // Preview/sandbox delivery mode when SMS gateway credentials are not yet configured
+    // Preview/sandbox delivery mode when SMS gateway credentials are not configured
     return NextResponse.json({
       success: true,
       maskedPhone: maskPhone(phoneNorm),

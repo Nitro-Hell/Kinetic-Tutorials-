@@ -308,8 +308,9 @@ export function PortalLoginView({ defaultTab = 'otp', studentMode = false }: Por
                       : t('sdOtpSendBtn')}
                 </button>
                 <p className="text-[11px] text-slate-400 leading-relaxed">
-                  Only students officially enrolled with Kinetic Tutorials can sign in using their
-                  registered mobile number.
+                  Use the mobile number saved on your Kinetic Tutorials account: students get their
+                  own dashboard, and owner, admin, teacher and parent numbers open the portal for
+                  that role. Ask the institute office if your number needs to be added.
                 </p>
               </form>
             ) : (
