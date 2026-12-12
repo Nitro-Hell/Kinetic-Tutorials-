@@ -5,6 +5,7 @@ import { db, isDatabaseConfigured, isDatabaseConnectionError } from '@/src/db/in
 import { students, users } from '@/src/db/schema.ts';
 import { checkRateLimit, getClientIp, hashPassword } from '@/src/lib/auth-server.ts';
 import { readOtpChallenge, writeOtpChallenge, type OtpIdentity } from '@/src/lib/otp.ts';
+import { sendOtpSms } from '@/src/lib/sms.ts';
 import { maskPhone, normalizePhone } from '@/src/lib/student-helpers.ts';
 
 const otpRequestSchema = z.object({
@@ -136,61 +137,23 @@ export async function POST(req: NextRequest) {
       identity,
     });
 
-    // Deliver via a configured external SMS provider if an HTTPS endpoint and API key exist
-    const smsApiKey = (process.env.SMS_PROVIDER_API_KEY || '').replace(/^"|"$/g, '').trim();
-    const smsUrlRaw = (process.env.SMS_PROVIDER_URL || '').replace(/^"|"$/g, '').trim();
+    // Deliver by text message when an SMS provider is configured (Sent, or a generic gateway).
+    const delivery = await sendOtpSms(phoneNorm, otpCode);
 
-    let validSmsUrl: URL | null = null;
-    if (smsUrlRaw) {
-      try {
-        const parsedUrl = new URL(smsUrlRaw);
-        if (parsedUrl.protocol === 'https:' && parsedUrl.hostname.includes('.')) {
-          validSmsUrl = parsedUrl;
-        }
-      } catch {
-        validSmsUrl = null;
-      }
-    }
-
-    const hasConfiguredSmsGateway =
-      Boolean(validSmsUrl) &&
-      smsApiKey.length >= 8 &&
-      !/^(MY_|YOUR_|PLACEHOLDER|REPLACE|TEST_)/i.test(smsApiKey);
-
-    if (hasConfiguredSmsGateway && validSmsUrl) {
-      try {
-        const smsRes = await fetch(validSmsUrl.toString(), {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${smsApiKey}`,
-          },
-          body: JSON.stringify({
-            to: `+91${phoneNorm}`,
-            message: `Your Kinetic Tutorials portal verification code is ${otpCode}. Valid for 5 minutes. Do not share this code.`,
-          }),
-        });
-        if (!smsRes.ok) {
-          console.error('SMS gateway returned non-OK status:', smsRes.status);
-          return NextResponse.json(
-            { error: 'Unable to dispatch SMS right now. Please try again shortly.' },
-            { status: 502 }
-          );
-        }
-      } catch (smsErr) {
-        console.error('SMS provider dispatch failed:', smsErr);
+    if (delivery) {
+      if (!delivery.ok) {
         return NextResponse.json(
-          { error: 'SMS delivery service temporarily unavailable.' },
+          { error: 'Unable to send the SMS right now. Please try again shortly.' },
           { status: 502 }
         );
       }
-
       return NextResponse.json({
         success: true,
         maskedPhone: maskPhone(phoneNorm),
         expiresInSeconds: OTP_TTL_SECONDS,
         cooldownSeconds: RESEND_COOLDOWN_SECONDS,
         deliveryMode: 'sms',
+        provider: delivery.provider,
       });
     }
 

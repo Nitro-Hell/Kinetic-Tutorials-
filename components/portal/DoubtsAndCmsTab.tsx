@@ -599,7 +599,9 @@ export function UsersAndAuditPanel({
             <div className="rounded-lg bg-[#060B18] border border-slate-800 p-4 space-y-1">
               <div className="font-semibold text-white">SMS / DLT OTP Provider</div>
               <div className="text-amber-400">Not Configured</div>
-              <p className="text-slate-400">Set SMS_PROVIDER_API_KEY and enable Firebase Phone Auth for OTP login.</p>
+              <p className="text-slate-400">
+                Set SENT_API_KEY and SENT_TEMPLATE_ID in server secrets to send OTP codes by SMS.
+              </p>
             </div>
           </div>
         </div>

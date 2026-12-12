@@ -484,8 +484,12 @@ export async function ensureBaseSeeded(): Promise<boolean> {
                   status: 'Not Configured — Supply SMTP_HOST, SMTP_USER & SMTP_PASS to enable.',
                 },
                 sms: {
-                  configured: Boolean(process.env.SMS_PROVIDER_API_KEY),
-                  status: 'Not Configured — Supply SMS_PROVIDER_API_KEY (and DLT template IDs for India) to enable.',
+                  configured: Boolean(
+                    (process.env.SENT_API_KEY && (process.env.SENT_TEMPLATE_ID || process.env.SENT_TEMPLATE_NAME)) ||
+                      process.env.SMS_PROVIDER_API_KEY
+                  ),
+                  status:
+                    'Not Configured — Supply SENT_API_KEY + SENT_TEMPLATE_ID (or SMS_PROVIDER_URL + SMS_PROVIDER_API_KEY) to enable.',
                 },
               },
             },
