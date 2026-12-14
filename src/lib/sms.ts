@@ -43,23 +43,75 @@ export function getSmsProvider(): SmsProvider | null {
   return null;
 }
 
+const SMS_VARIABLES = [
+  'SENT_API_KEY',
+  'SENT_TEMPLATE_ID',
+  'SENT_TEMPLATE_NAME',
+  'SENT_TEMPLATE_CODE_PARAM',
+  'SENT_SANDBOX',
+  'SMS_PROVIDER_URL',
+  'SMS_PROVIDER_API_KEY',
+] as const;
+
+const PLACEHOLDER_PREFIX = /^(MY_|YOUR_|PLACEHOLDER|REPLACE|TEST_)/i;
+
+function inspectVariable(name: string) {
+  const raw = process.env[name] ?? '';
+  const unquoted = raw.replace(/^"|"$/g, '');
+  // readEnv() strips one pair of surrounding quotes, then trims the ends.
+  const cleaned = unquoted.trim();
+  return {
+    name,
+    set: raw.length > 0,
+    length: cleaned.length,
+    wrappedInQuotes: raw !== unquoted,
+    hasEdgeWhitespace: raw !== raw.trim(),
+    looksPlaceholder: cleaned.length > 0 && PLACEHOLDER_PREFIX.test(cleaned),
+  };
+}
+
 /**
- * Names only, never values: shows which SMS setting the server cannot read.
- * Used by the login page when OTP delivery falls back to on-screen preview.
+ * One check for the SMS settings, used by both the diagnostics route and the
+ * login page. It returns names, lengths and safe flags, never a value.
+ * `issues` says which setting the server cannot read; `hints` adds warnings.
  */
-export function smsConfigIssue(): string | null {
-  if (getSmsProvider()) return null;
+export function smsConfigReport() {
+  const variables = SMS_VARIABLES.map(inspectVariable);
+  const byName = new Map(variables.map((v) => [v.name, v]));
+  const provider = getSmsProvider();
 
   const issues: string[] = [];
-  const key = readEnv('SENT_API_KEY');
-  if (!key) {
-    issues.push('SENT_API_KEY is not set on the server');
-  } else if (!isRealSecret(key)) {
-    issues.push('SENT_API_KEY is too short or looks like a placeholder');
+  if (!provider) {
+    const key = byName.get('SENT_API_KEY');
+    if (!key?.set) {
+      issues.push('SENT_API_KEY is not set on the server');
+    } else if (key.length < 8) {
+      issues.push('SENT_API_KEY is shorter than 8 characters, so the server ignores it');
+    } else if (key.looksPlaceholder) {
+      issues.push('SENT_API_KEY starts like a placeholder, so the server ignores it');
+    }
+    const hasTemplate =
+      (byName.get('SENT_TEMPLATE_ID')?.length ?? 0) > 0 ||
+      (byName.get('SENT_TEMPLATE_NAME')?.length ?? 0) > 0;
+    if (!hasTemplate) {
+      issues.push('SENT_TEMPLATE_ID or SENT_TEMPLATE_NAME is not set on the server');
+    }
   }
-  if (!readEnv('SENT_TEMPLATE_ID') && !readEnv('SENT_TEMPLATE_NAME')) {
-    issues.push('SENT_TEMPLATE_ID or SENT_TEMPLATE_NAME is not set on the server');
+
+  const hints = [...issues];
+  if ((process.env.SENT_SANDBOX || '').trim().toLowerCase() === 'true') {
+    hints.push('SENT_SANDBOX is "true", so Sent only simulates the send.');
   }
+  if (variables.some((v) => v.hasEdgeWhitespace)) {
+    hints.push('Some values have spaces at the start or end. Remove them.');
+  }
+
+  return { provider, variables, issues, hints };
+}
+
+/** Names only, never values: shows why OTP delivery falls back to preview. */
+export function smsConfigIssue(): string | null {
+  const { issues } = smsConfigReport();
   return issues.length > 0 ? issues.join('; ') : null;
 }
 
@@ -107,7 +159,6 @@ async function sendWithSent(phoneDigits: string, code: string): Promise<SmsSendR
         | { error?: { message?: string; code?: string } }
         | null;
       const reason = body?.error?.message || body?.error?.code || `HTTP ${res.status}`;
-      console.error('Sent SMS rejected:', res.status, reason);
       return { ok: false, provider: 'sent', error: reason };
     }
 
@@ -115,17 +166,14 @@ async function sendWithSent(phoneDigits: string, code: string): Promise<SmsSendR
       | { success?: boolean; data?: { recipients?: Array<{ message_id?: string }> } }
       | null;
     if (body && body.success === false) {
-      const reason = 'Sent did not accept the message.';
-      console.error('Sent SMS not accepted:', JSON.stringify(body).slice(0, 500));
-      return { ok: false, provider: 'sent', error: reason };
+      return { ok: false, provider: 'sent', error: 'Sent did not accept the message.' };
     }
     if (!body?.data?.recipients?.[0]?.message_id) {
-      console.error('Sent SMS response had no message id:', JSON.stringify(body).slice(0, 500));
       return { ok: false, provider: 'sent', error: 'Sent returned no message id.' };
     }
     return { ok: true, provider: 'sent' };
-  } catch (error) {
-    console.error('Sent SMS dispatch failed:', error);
+  } catch {
+    // The caller logs one line for every failed send.
     return { ok: false, provider: 'sent', error: 'SMS service unreachable.' };
   }
 }
@@ -148,12 +196,10 @@ async function sendWithGateway(phoneDigits: string, code: string): Promise<SmsSe
       signal: AbortSignal.timeout(10_000),
     });
     if (!res.ok) {
-      console.error('SMS gateway returned non-OK status:', res.status);
       return { ok: false, provider: 'gateway', error: `HTTP ${res.status}` };
     }
     return { ok: true, provider: 'gateway' };
-  } catch (error) {
-    console.error('SMS gateway dispatch failed:', error);
+  } catch {
     return { ok: false, provider: 'gateway', error: 'SMS service unreachable.' };
   }
 }
