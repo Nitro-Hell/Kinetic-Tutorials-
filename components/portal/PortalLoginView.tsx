@@ -38,6 +38,7 @@ export function PortalLoginView({ defaultTab = 'otp', studentMode = false }: Por
   const [maskedPhone, setMaskedPhone] = useState('');
   const [cooldown, setCooldown] = useState(0);
   const [previewOtp, setPreviewOtp] = useState<string | null>(null);
+  const [smsIssue, setSmsIssue] = useState<string | null>(null);
   const [infoMsg, setInfoMsg] = useState<string | null>(null);
 
   const [busy, setBusy] = useState(false);
@@ -105,6 +106,7 @@ export function PortalLoginView({ defaultTab = 'otp', studentMode = false }: Por
     setBusy(true);
     setError(null);
     setInfoMsg(null);
+    setSmsIssue(null);
     try {
       const res = await fetch('/api/auth/otp/request', {
         method: 'POST',
@@ -116,6 +118,11 @@ export function PortalLoginView({ defaultTab = 'otp', studentMode = false }: Por
         if (typeof data?.retryAfterSeconds === 'number') {
           setCooldown(data.retryAfterSeconds);
         }
+        setSmsIssue(
+          data?.smsError
+            ? `SMS provider ${data.provider || ''} rejected the send: ${data.smsError}`.trim()
+            : null
+        );
         setError(
           data?.error ||
             (res.status === 503
@@ -127,6 +134,7 @@ export function PortalLoginView({ defaultTab = 'otp', studentMode = false }: Por
         setMaskedPhone(data.maskedPhone || phone);
         setCooldown(data.cooldownSeconds ?? 60);
         setPreviewOtp(data.deliveryMode === 'preview' && data.previewOtp ? data.previewOtp : null);
+        setSmsIssue(data.smsConfigIssue || null);
         setInfoMsg(
           lang === 'hi'
             ? `सत्यापन कोड ${data.maskedPhone} पर जारी किया गया है।`
@@ -275,6 +283,15 @@ export function PortalLoginView({ defaultTab = 'otp', studentMode = false }: Por
           </div>
         )}
 
+        {smsIssue && (
+          <div className="mb-5 flex items-start gap-2.5 rounded-xl bg-amber-950/50 border border-amber-600/50 p-3.5 text-xs text-amber-200">
+            <AlertCircle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+            <span>
+              <span className="font-semibold">SMS not delivered:</span> {smsIssue}
+            </span>
+          </div>
+        )}
+
         {tab === 'otp' && (
           <div className="space-y-4">
             {!otpSent ? (
@@ -342,6 +359,7 @@ export function PortalLoginView({ defaultTab = 'otp', studentMode = false }: Por
                         setPreviewOtp(null);
                         setInfoMsg(null);
                         setError(null);
+                        setSmsIssue(null);
                       }}
                       className="text-[11px] text-[#00D4FF] hover:underline"
                     >

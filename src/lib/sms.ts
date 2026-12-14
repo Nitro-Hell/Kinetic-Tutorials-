@@ -28,17 +28,45 @@ function isRealSecret(value: string): boolean {
   return value.length >= 8 && !/^(MY_|YOUR_|PLACEHOLDER|REPLACE|TEST_)/i.test(value);
 }
 
+function hasSmsGateway(): boolean {
+  const gatewayUrl = readEnv('SMS_PROVIDER_URL');
+  return isRealSecret(readEnv('SMS_PROVIDER_API_KEY')) && gatewayUrl.startsWith('https://');
+}
+
 export function getSmsProvider(): SmsProvider | null {
   if (isRealSecret(readEnv('SENT_API_KEY'))) {
     if (readEnv('SENT_TEMPLATE_ID') || readEnv('SENT_TEMPLATE_NAME')) {
       return 'sent';
     }
   }
-  const gatewayUrl = readEnv('SMS_PROVIDER_URL');
-  if (isRealSecret(readEnv('SMS_PROVIDER_API_KEY')) && gatewayUrl.startsWith('https://')) {
-    return 'gateway';
-  }
+  if (hasSmsGateway()) return 'gateway';
   return null;
+}
+
+/**
+ * Names only, never values: shows which SMS setting the server cannot read.
+ * Used by the login page when OTP delivery falls back to on-screen preview.
+ */
+export function smsConfigIssue(): string | null {
+  if (getSmsProvider()) return null;
+
+  const issues: string[] = [];
+  const key = readEnv('SENT_API_KEY');
+  if (!key) {
+    issues.push('SENT_API_KEY is not set on the server');
+  } else if (!isRealSecret(key)) {
+    issues.push('SENT_API_KEY is too short or looks like a placeholder');
+  }
+  if (!readEnv('SENT_TEMPLATE_ID') && !readEnv('SENT_TEMPLATE_NAME')) {
+    issues.push('SENT_TEMPLATE_ID or SENT_TEMPLATE_NAME is not set on the server');
+  }
+  return issues.length > 0 ? issues.join('; ') : null;
+}
+
+/** Keep a provider error short and free of control characters. */
+export function safeErrorText(text: string): string {
+  const clean = text.replace(/[\u0000-\u001F\u007F]+/g, ' ').replace(/\s+/g, ' ').trim();
+  return clean.length > 200 ? `${clean.slice(0, 200)}…` : clean;
 }
 
 export function otpSmsText(code: string): string {

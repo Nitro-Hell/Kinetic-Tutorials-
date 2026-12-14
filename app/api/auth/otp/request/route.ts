@@ -5,7 +5,7 @@ import { db, isDatabaseConfigured, isDatabaseConnectionError } from '@/src/db/in
 import { students, users } from '@/src/db/schema.ts';
 import { checkRateLimit, getClientIp, hashPassword } from '@/src/lib/auth-server.ts';
 import { readOtpChallenge, writeOtpChallenge, type OtpIdentity } from '@/src/lib/otp.ts';
-import { sendOtpSms } from '@/src/lib/sms.ts';
+import { safeErrorText, sendOtpSms, smsConfigIssue } from '@/src/lib/sms.ts';
 import { maskPhone, normalizePhone } from '@/src/lib/student-helpers.ts';
 
 const otpRequestSchema = z.object({
@@ -142,8 +142,14 @@ export async function POST(req: NextRequest) {
 
     if (delivery) {
       if (!delivery.ok) {
+        console.error('OTP SMS delivery failed:', delivery.provider, delivery.error);
         return NextResponse.json(
-          { error: 'Unable to send the SMS right now. Please try again shortly.' },
+          {
+            error: 'Unable to send the SMS right now. Please try again shortly.',
+            provider: delivery.provider,
+            // Safe to show: the provider's reason only, with no key or code.
+            smsError: safeErrorText(delivery.error),
+          },
           { status: 502 }
         );
       }
@@ -165,6 +171,8 @@ export async function POST(req: NextRequest) {
       cooldownSeconds: RESEND_COOLDOWN_SECONDS,
       deliveryMode: 'preview',
       previewOtp: otpCode,
+      // Names only, so the login page can show which SMS setting is missing.
+      smsConfigIssue: smsConfigIssue(),
     });
   } catch (error) {
     console.error('OTP request failed:', error);
