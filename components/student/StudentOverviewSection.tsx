@@ -17,6 +17,7 @@ import {
   GraduationCap,
   Layers,
   Calendar,
+  AlertTriangle,
 } from 'lucide-react';
 import { useLang } from '../Providers';
 import {
@@ -51,6 +52,12 @@ export function StudentOverviewSection({ data, onNavigate, onOpenFile }: Overvie
     : profile.currentClass;
 
   const primaryBatch = profile.batches[0]?.name ?? 'Assigned by Institute';
+
+  const todayStr = new Date().toISOString().slice(0, 10);
+  const overdueHomeworkCount = homework.filter(
+    (h) => h.status === 'Pending' && h.dueDate && h.dueDate < todayStr
+  ).length;
+  const lowAttendance = attendance.overallPercentage !== null && attendance.overallPercentage < 75;
 
   const kpis = [
     {
@@ -190,6 +197,47 @@ export function StudentOverviewSection({ data, onNavigate, onOpenFile }: Overvie
           </div>
         </div>
       </motion.section>
+
+      {(lowAttendance || overdueHomeworkCount > 0) && (
+        <motion.section
+          initial={{ opacity: 0, y: 10 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.3, delay: 0.08 }}
+          className="rounded-2xl border border-amber-400/35 bg-amber-500/[0.08] p-4 sm:p-5"
+        >
+          <div className="flex items-start gap-3">
+            <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-amber-400/35 bg-amber-400/15 text-amber-300">
+              <AlertTriangle className="w-4 h-4" />
+            </span>
+            <div className="min-w-0 flex-1 space-y-2">
+              <h2 className="text-sm font-bold text-amber-200">{t('sdAttentionTitle')}</h2>
+              <div className="flex flex-wrap gap-2">
+                {lowAttendance && (
+                  <button
+                    type="button"
+                    onClick={() => onNavigate('attendance')}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-amber-400/30 bg-[#0B1224] px-3 py-2 text-xs font-semibold text-amber-200 transition-colors hover:border-amber-300"
+                  >
+                    {t('sdLowAttendance')}
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </button>
+                )}
+                {overdueHomeworkCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => onNavigate('homework')}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-rose-400/30 bg-[#0B1224] px-3 py-2 text-xs font-semibold text-rose-200 transition-colors hover:border-rose-300"
+                  >
+                    <span className="font-mono tabular-nums">{overdueHomeworkCount}</span>
+                    {t('sdOverdueHomework')}
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+        </motion.section>
+      )}
 
       {/* 4 Animated KPI Summary Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
